@@ -1,203 +1,41 @@
-# ZARVA — API CONTRACT
+# ZARVA — API EXAMPLES
 
 **Project:** Zarva — Gold Shop Management & Accounting System  
-**Document:** API Contract  
+**Document:** API Examples  
 **Version:** 1.2  
 **Status:** Phase 3 Submission — Ready for Team Review  
+**Related Document:** API_CONTRACT.md  
 **Last Updated:** November 2026
-
----
-
-## Change Log
-
-### Version 1.2
-
-- Updated the initial sales calculation model based on the shop owner's explanation.
-- Corrected the inconsistent sales calculation example.
-- Clarified the distinction between product records and inventory movements.
-- Added party roles and clarified customer/supplier classification.
-- Added explicit ownership tracking for consigned gold.
-- Clarified purchase pricing fields and calculation responsibilities.
-- Expanded payment, account ledger, reversal, and idempotency rules.
-- Added proposed API endpoints for QR-based item identification and daily closing.
-- Added opening inventory and balance migration support.
-- Expanded validation, error handling, audit, and multi-shop security rules.
-- Identified unresolved business decisions instead of treating assumptions as confirmed rules.
 
 ---
 
 ## 1. Purpose
 
-This document defines the REST API contract between the Zarva frontend and backend.
+This document provides practical request and response examples for the Zarva REST API.
 
-It specifies:
+All examples are aligned with `API_CONTRACT.md` version 1.2.
 
-- API endpoints and HTTP methods
-- Request and response formats
-- Authentication and authorization requirements
-- Data formats and units
-- Business rules and validation
-- Error handling
-- Inventory and accounting behavior
-- Integration requirements between frontend and backend
+These examples are intended to help frontend and backend developers integrate with the API consistently.
 
-The API is designed for a modular monolithic backend using Django REST Framework and PostgreSQL.
+**Important conventions:**
 
-This document is the shared integration reference for the frontend and backend teams. Proposed or unresolved business rules must be confirmed before production use.
-
----
-
-## 2. General API Conventions
-
-### 2.1 Base URL
-
-```text
-/api/v1/
-```
-
-### 2.2 Data Format
-
-- Request and response bodies use JSON.
-- Character encoding is UTF-8.
-- Field names use `snake_case`.
-- Dates use ISO 8601 format (`YYYY-MM-DD`).
-- Date-time values are stored and returned in UTC.
-- All endpoints use the standard response structure defined below unless explicitly stated otherwise.
-
-### 2.3 Units and Precision
-
-| Field | Unit | Format |
-|---|---|---|
-| Weight | Gram | Decimal string, up to 3 decimal places |
-| Money | Toman | Decimal string |
-| Gold price | Toman per gram | Decimal string |
-| Purity | Parts per thousand | Integer |
-| Quantity | Piece | Positive integer |
-| Percentage | Percent | Decimal string |
-
-Examples:
-
-```json
-{
-  "weight_grams": "12.350",
-  "amount_toman": "125000000",
-  "gold_price_per_gram_toman": "8500000",
-  "purity": 750,
-  "quantity": 2,
-  "wage_percent": "7.00"
-}
-```
-
-**Important rules:**
-
-- Monetary and weight values must use decimal-safe types in the backend.
-- Floating-point arithmetic must not be used for financial calculations.
-- All monetary amounts are denominated in Toman.
-- Percentage values are expressed as percentage points. For example, `"7.00"` means 7%, not 0.07%.
-- The backend must validate decimal precision and reject invalid values rather than silently truncating them.
-- Final monetary rounding rules must be configurable or explicitly documented before production use.
-
-### 2.4 Standard Success Response
-
-Single resource:
-
-```json
-{
-  "data": {
-    "id": 1
-  }
-}
-```
-
-Collection:
-
-```json
-{
-  "data": [],
-  "pagination": {
-    "page": 1,
-    "page_size": 20,
-    "total_items": 0,
-    "total_pages": 0
-  }
-}
-```
-
-### 2.5 Standard Error Response
-
-```json
-{
-  "error": {
-    "code": "VALIDATION_ERROR",
-    "message": "The submitted data is invalid.",
-    "details": {
-      "weight_grams": [
-        "This field is required."
-      ]
-    }
-  }
-}
-```
-
-The `details` field may contain field-specific validation errors or relevant business-rule information.
-
-### 2.6 HTTP Status Codes
-
-| Status | Meaning |
-|---|---|
-| 200 | Successful request |
-| 201 | Resource created |
-| 204 | Successful request with no response body |
-| 400 | Invalid request format or validation error |
-| 401 | Authentication required or token invalid |
-| 403 | Permission denied |
-| 404 | Resource not found or not accessible in the current shop |
-| 409 | Business rule conflict or idempotency conflict |
-| 422 | Semantically invalid operation |
-| 500 | Internal server error |
-
-### 2.7 Pagination
-
-List endpoints support:
-
-```text
-?page=1&page_size=20
-```
-
-- Default page size: 20
-- Maximum page size: 100
-- Invalid page values must return a validation error.
-- List endpoints should use consistent pagination response structures.
-
-### 2.8 Common Filtering and Sorting
-
-Where applicable, list endpoints may support:
-
-- `search`
-- `date_from`
-- `date_to`
-- `status`
-- `page`
-- `page_size`
-- `ordering`
-
-Only documented filters are supported by each endpoint. The backend must validate filter values.
+- Base URL: `/api/v1/`
+- Request and response format: JSON
+- Authentication: JWT Bearer Token
+- Money unit: Toman
+- Weight unit: Gram
+- Weight, money, price, and percentage values use decimal strings.
+- Purity is an integer representing parts per thousand.
+- Quantity is a positive integer.
+- The backend is responsible for authoritative financial calculations.
+- Example IDs, tokens, and dates are illustrative.
+- Proposed endpoints and unresolved business rules are explicitly identified.
 
 ---
 
-## 3. Authentication and Authorization
+## 2. Authentication
 
-All protected endpoints require an authenticated user.
-
-The authentication implementation will use Django REST Framework-compatible JWT authentication.
-
-The client sends the access token in the following header:
-
-```text
-Authorization: Bearer <access_token>
-```
-
-### 3.1 Login
+### 2.1 Login
 
 **POST** `/api/v1/auth/login/`
 
@@ -205,12 +43,12 @@ Request:
 
 ```json
 {
-  "username": "example",
-  "password": "password"
+  "username": "shop_owner",
+  "password": "example_password"
 }
 ```
 
-Response — 200:
+Response — 200 OK:
 
 ```json
 {
@@ -219,7 +57,7 @@ Response — 200:
     "refresh": "<refresh_token>",
     "user": {
       "id": 1,
-      "username": "example",
+      "username": "shop_owner",
       "full_name": "Shop Owner",
       "role": "OWNER",
       "shop_id": 1
@@ -228,9 +66,39 @@ Response — 200:
 }
 ```
 
-Invalid credentials return 401.
+Invalid credentials return HTTP 401.
 
-### 3.2 Refresh Token
+The frontend must use the access token for protected requests.
+
+Token storage must follow the application's security policy.
+
+### 2.2 Accessing a Protected Endpoint
+
+Example:
+
+**GET** `/api/v1/auth/me/`
+
+Headers:
+
+```http
+Authorization: Bearer <access_token>
+```
+
+Response — 200 OK:
+
+```json
+{
+  "data": {
+    "id": 1,
+    "username": "shop_owner",
+    "full_name": "Shop Owner",
+    "role": "OWNER",
+    "shop_id": 1
+  }
+}
+```
+
+### 2.3 Refresh Token
 
 **POST** `/api/v1/auth/refresh/`
 
@@ -242,7 +110,7 @@ Request:
 }
 ```
 
-Response — 200:
+Response — 200 OK:
 
 ```json
 {
@@ -252,9 +120,9 @@ Response — 200:
 }
 ```
 
-Invalid, expired, or revoked refresh tokens return 401.
+Invalid, expired, or revoked refresh tokens return HTTP 401.
 
-### 3.3 Logout
+### 2.4 Logout
 
 **POST** `/api/v1/auth/logout/`
 
@@ -266,78 +134,82 @@ Request:
 }
 ```
 
-Response: 204.
+Response — 204 No Content.
 
-The refresh token must be revoked or blacklisted. The client must discard both tokens.
+The backend must revoke or blacklist the refresh token. The frontend must discard both tokens.
 
-### 3.4 Current User
+### 2.5 Trusted Device
 
-**GET** `/api/v1/auth/me/`
+The trusted-device experience is part of the MVP requirements, but its exact registration and revocation mechanism is still open under `BD-14`.
 
-Response:
+The current API Contract does not define a separate device-registration endpoint.
+
+Therefore, frontend and backend developers must not assume that a browser identifier alone authenticates a user or that trusted-device registration is already implemented.
+
+---
+
+## 3. Parties
+
+A party may have one or more business roles, such as CUSTOMER and SUPPLIER.
+
+### 3.1 Create a Party
+
+**POST** `/api/v1/parties/`
+
+Headers:
+
+```http
+Authorization: Bearer <access_token>
+Content-Type: application/json
+```
+
+Request:
+
+```json
+{
+  "full_name": "Ali Ahmadi",
+  "phone": "09120000000",
+  "national_id": null,
+  "roles": [
+    "CUSTOMER",
+    "SUPPLIER"
+  ],
+  "notes": "Regular customer"
+}
+```
+
+Response — 201 Created:
 
 ```json
 {
   "data": {
     "id": 1,
-    "username": "example",
-    "full_name": "Shop Owner",
-    "role": "OWNER",
-    "shop_id": 1
+    "full_name": "Ali Ahmadi",
+    "phone": "09120000000",
+    "national_id": null,
+    "roles": [
+      "CUSTOMER",
+      "SUPPLIER"
+    ],
+    "notes": "Regular customer",
+    "created_at": "2026-11-12T10:00:00Z"
   }
 }
 ```
 
-### 3.5 Authorization Rules
+A party must have at least one supported role.
 
-- Authentication is required for all business endpoints.
-- Permissions must be enforced by the backend.
-- Users can only access data belonging to shops they are authorized to use.
-- Shop context must be determined from authenticated user membership, not trusted from arbitrary client input.
-- Owner and authorized staff permissions must be enforced server-side.
-- Hiding a frontend button does not count as authorization.
-- Unauthorized access to another shop's records must be denied even if the requester knows the record ID.
+### 3.2 List Parties
 
-### 3.6 Trusted Device and Session Policy
+**GET** `/api/v1/parties/?search=ali&role=CUSTOMER&page=1&page_size=20`
 
-The MVP user requirements include a trusted-device experience.
+Headers:
 
-However, the exact device registration and automatic-login policy has not yet been finalized.
-
-The implementation must not treat a browser identifier alone as proof of identity.
-
-Before production, the team must define:
-
-- How a device becomes trusted.
-- Whether device approval requires an initial login or owner confirmation.
-- Token expiry and refresh behavior.
-- How a device or session can be revoked.
-- What happens when a password changes.
-- Whether multiple trusted devices are permitted.
-
-**Status: OPEN — authentication policy decision required.**
-
-The JWT login, refresh, and logout endpoints above remain the initial authentication contract.
-
----
-
-## 4. Parties (Customers and Suppliers)
-
-A party represents a customer, supplier, or another business contact.
-
-A party may have more than one business role. For example, the same person may both buy gold from and sell gold to the shop.
-
-### 4.1 List Parties
-
-**GET** `/api/v1/parties/`
-
-Optional query parameters:
-
-```text
-?search=ali&role=CUSTOMER&page=1&page_size=20
+```http
+Authorization: Bearer <access_token>
 ```
 
-Response:
+Response — 200 OK:
 
 ```json
 {
@@ -363,32 +235,17 @@ Response:
 }
 ```
 
-Supported roles:
+### 3.3 Retrieve a Party
 
-- CUSTOMER
-- SUPPLIER
-- OTHER
+**GET** `/api/v1/parties/1/`
 
-### 4.2 Create Party
+Headers:
 
-**POST** `/api/v1/parties/`
-
-Request:
-
-```json
-{
-  "full_name": "Ali Ahmadi",
-  "phone": "09120000000",
-  "national_id": null,
-  "roles": [
-    "CUSTOMER",
-    "SUPPLIER"
-  ],
-  "notes": "Regular customer"
-}
+```http
+Authorization: Bearer <access_token>
 ```
 
-Response — 201:
+Response — 200 OK:
 
 ```json
 {
@@ -407,49 +264,82 @@ Response — 201:
 }
 ```
 
-### 4.3 Retrieve and Update Party
+### 3.4 Update a Party
 
-**GET** `/api/v1/parties/{id}/`
+**PATCH** `/api/v1/parties/1/`
 
-**PATCH** `/api/v1/parties/{id}/`
+Request:
+
+```json
+{
+  "phone": "09121111111",
+  "notes": "Updated customer information"
+}
+```
 
 Only permitted editable fields may be updated.
 
-### 4.4 Party Validation Rules
+### 3.5 Party Validation
 
-- `full_name` is required.
-- `roles` must contain at least one supported role.
-- Phone and national ID formats must be validated according to the agreed local format.
-- Duplicate phone or national ID handling must follow a documented shop policy.
-- A party must not be deleted if doing so would break historical transaction references. Deactivation is preferred.
+The backend must validate:
 
-**Status: OPEN — duplicate contact policy and exact validation rules require team agreement.**
+- `full_name` is present.
+- `roles` contains at least one supported role.
+- Phone and national ID formats follow the agreed validation policy.
+- Historical transaction references are preserved.
+
+Duplicate phone and national ID handling remains open under the API Contract.
 
 ---
 
-## 5. Products and Inventory
+## 4. Products and Inventory
 
-Products represent gold items or other inventory items managed by the shop.
-
-The API distinguishes between:
-
-- **Product:** The identity and specifications of an item.
-- **Inventory movement:** A recorded change in the shop's physical holdings.
-- **Inventory balance:** The result of inventory movements, not a manually overwritten number.
+A product represents an item's identity and specifications.
 
 Creating a product does not automatically increase inventory.
 
-### 5.1 List Products
+Inventory balances are derived from inventory movements.
 
-**GET** `/api/v1/products/`
+### 4.1 Create a Product
 
-Optional filters:
+**POST** `/api/v1/products/`
 
-```text
-?category=NEW_GOLD&purity=750&search=ring&page=1&page_size=20
+Request:
+
+```json
+{
+  "name": "Gold Ring",
+  "category": "NEW_GOLD",
+  "purity": 750,
+  "weight_grams": "5.250",
+  "quantity": 1,
+  "description": "18-karat gold ring"
+}
 ```
 
-Response:
+Response — 201 Created:
+
+```json
+{
+  "data": {
+    "id": 1,
+    "name": "Gold Ring",
+    "category": "NEW_GOLD",
+    "purity": 750,
+    "weight_grams": "5.250",
+    "quantity": 1,
+    "is_active": true
+  }
+}
+```
+
+This operation creates a product record only. It does not create an inventory movement or add shop-owned stock.
+
+### 4.2 List Products
+
+**GET** `/api/v1/products/?category=NEW_GOLD&purity=750&search=ring&page=1&page_size=20`
+
+Response — 200 OK:
 
 ```json
 {
@@ -475,24 +365,13 @@ Response:
 }
 ```
 
-### 5.2 Create Product
+`available_quantity` is calculated by the backend.
 
-**POST** `/api/v1/products/`
+### 4.3 Retrieve Product Details
 
-Request:
+**GET** `/api/v1/products/1/`
 
-```json
-{
-  "name": "Gold Ring",
-  "category": "NEW_GOLD",
-  "purity": 750,
-  "weight_grams": "5.250",
-  "quantity": 1,
-  "description": "18-karat gold ring"
-}
-```
-
-Response — 201:
+Response — 200 OK:
 
 ```json
 {
@@ -503,26 +382,17 @@ Response — 201:
     "purity": 750,
     "weight_grams": "5.250",
     "quantity": 1,
+    "ownership_type": "SHOP_OWNED",
     "is_active": true
   }
 }
 ```
 
-Creating a product does not create an inventory movement.
-
-Initial stock must be added through a purchase or an authorized opening-balance operation.
-
-### 5.3 Product Detail
-
-**GET** `/api/v1/products/{id}/`
-
-Returns the product specifications and relevant inventory information.
-
-### 5.4 Inventory Summary
+### 4.4 Inventory Summary
 
 **GET** `/api/v1/inventory/summary/`
 
-Response:
+Response — 200 OK:
 
 ```json
 {
@@ -547,35 +417,40 @@ Response:
 }
 ```
 
-The response must distinguish shop-owned gold from customer-owned consignment gold.
+Customer-owned consignment gold must be distinguished from shop-owned inventory.
 
-The exact summary fields may be expanded as reporting requirements are finalized.
+### 4.5 Inventory Movements
 
-### 5.5 Inventory Movements
+**GET** `/api/v1/inventory/movements/?product_id=1&movement_type=PURCHASE&date_from=2026-11-01&date_to=2026-11-30`
 
-**GET** `/api/v1/inventory/movements/`
+Example response:
 
-Optional filters:
-
-```text
-?product_id=1&movement_type=PURCHASE&date_from=2026-11-01&date_to=2026-11-30
+```json
+{
+  "data": [
+    {
+      "id": 12,
+      "product_id": 1,
+      "movement_type": "PURCHASE",
+      "quantity_change": 1,
+      "weight_change_grams": "5.250",
+      "source_type": "PURCHASE",
+      "source_id": 101,
+      "created_at": "2026-11-12T10:30:00Z"
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "page_size": 20,
+    "total_items": 1,
+    "total_pages": 1
+  }
+}
 ```
 
 Each movement must reference its source transaction where applicable.
 
-Movement types:
-
-- OPENING_BALANCE
-- PURCHASE
-- SALE
-- RETURN
-- EXCHANGE
-- ADJUSTMENT
-- REVERSAL
-
-Inventory movements must be recorded as ledger entries. Existing movements must not be silently overwritten.
-
-### 5.6 Inventory Adjustment
+### 4.6 Inventory Adjustment
 
 **POST** `/api/v1/inventory/adjustments/`
 
@@ -590,12 +465,12 @@ Request:
 }
 ```
 
-Response — 201:
+Response — 201 Created:
 
 ```json
 {
   "data": {
-    "id": 12,
+    "id": 13,
     "product_id": 1,
     "movement_type": "ADJUSTMENT",
     "quantity_change": -1,
@@ -605,75 +480,56 @@ Response — 201:
 }
 ```
 
-Rules:
+Adjustments require appropriate permission and a mandatory reason.
 
-- Adjustments require appropriate permission.
-- A reason is mandatory.
-- The adjustment must be recorded in the inventory ledger and audit log.
-- The backend must validate that the resulting inventory balance is allowed by the shop's stock policy.
+The backend must validate the resulting stock balance according to the shop's approved stock policy.
 
-### 5.7 Inventory Ownership and Consignment
-
-Inventory ownership must be explicit.
+### 4.7 Consigned Inventory
 
 Supported ownership types:
 
 - `SHOP_OWNED`
 - `CONSIGNED`
 
-Customer-owned consignment gold is physically held by the shop but is not an asset owned by the shop.
+A consigned item is physically held by the shop but remains owned by the customer.
 
-Consigned items must:
+Example product-list representation:
 
-- Be linked to the relevant party where known.
-- Be distinguishable from shop-owned inventory.
-- Be excluded from shop-owned inventory totals.
-- Not be treated as freely available shop-owned stock.
-- Preserve ownership information through movements and transactions.
+```json
+{
+  "data": [
+    {
+      "id": 2,
+      "name": "Consigned Gold Bracelet",
+      "category": "NEW_GOLD",
+      "purity": 750,
+      "weight_grams": "8.000",
+      "quantity": 1,
+      "ownership_type": "CONSIGNED",
+      "available_quantity": 0,
+      "is_active": true
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "page_size": 20,
+    "total_items": 1,
+    "total_pages": 1
+  }
+}
+```
 
-**Status: OPEN — exact consignment intake, return, and sale workflows require business confirmation.**
-
-### 5.8 Stock Availability
-
-`available_quantity` must be calculated by the backend.
-
-It must not include:
-
-- Customer-owned consignment items available only under a separate authorization.
-- Items already sold.
-- Items reserved for another transaction, if reservation functionality is implemented.
-
-Whether the MVP allows negative stock is an unresolved business decision.
-
-### 5.9 Product Identity and Inventory Structure
-
-The MVP requires item identification and QR support.
-
-The final database design must distinguish a unique physical item from an aggregate quantity of identical items where necessary.
-
-The team must confirm whether all physical gold items receive individual records or whether identical items can be represented as grouped stock.
-
-**Status: OPEN — product and stock-unit modeling decision required.**
+The exact consignment intake, return, and sale workflows remain open under `BD-06`.
 
 ---
 
-## 6. Purchases
+## 5. Purchase Workflow
 
 Purchases represent gold bought by the shop from customers or suppliers.
 
-A purchase draft must not affect inventory or account balances until it is finalized.
+A purchase draft must not affect inventory or account balances until finalized.
 
-### 6.1 List Purchases
-
-**GET** `/api/v1/purchases/`
-
-Optional filters:
-
-```text
-?status=FINALIZED&party_id=1&date_from=2026-11-01&date_to=2026-11-30
-```
-
-### 6.2 Create Purchase Draft
+### 5.1 Create a Purchase Draft
 
 **POST** `/api/v1/purchases/`
 
@@ -699,7 +555,7 @@ Request:
 }
 ```
 
-Response — 201:
+Response — 201 Created:
 
 ```json
 {
@@ -712,32 +568,77 @@ Response — 201:
 }
 ```
 
-The price field represents the price per gram, not the total item price.
-
-The initial purchase calculation is:
+The initial purchase base calculation is:
 
 ```text
 Purchase Base Amount =
 Weight × Gold Price per Gram
 ```
 
-Where purity conversion is required, it must be applied through an explicitly selected pricing policy.
+For this example:
 
-The exact purity conversion rules and any additional purchase deductions or fees remain subject to business confirmation.
+```text
+10.500 × 8,000,000 = 84,000,000 Toman
+```
 
-### 6.3 Retrieve Purchase
+Purity conversion, deductions, and additional fees depend on the approved purchase pricing policy.
 
-**GET** `/api/v1/purchases/{id}/`
+### 5.2 Retrieve a Purchase
 
-### 6.4 Update Purchase Draft
+**GET** `/api/v1/purchases/101/`
 
-**PATCH** `/api/v1/purchases/{id}/`
+Example response:
+
+```json
+{
+  "data": {
+    "id": 101,
+    "invoice_number": "PUR-000101",
+    "party_id": 1,
+    "invoice_date": "2026-11-12",
+    "status": "DRAFT",
+    "grand_total_toman": "84000000",
+    "items": [
+      {
+        "description": "Used Gold Necklace",
+        "category": "USED_GOLD",
+        "purity": 750,
+        "weight_grams": "10.500",
+        "quantity": 1,
+        "gold_price_per_gram_toman": "8000000",
+        "reference_purity": 750,
+        "ownership_type": "SHOP_OWNED"
+      }
+    ]
+  }
+}
+```
+
+### 5.3 Update a Purchase Draft
+
+**PATCH** `/api/v1/purchases/101/`
+
+Request:
+
+```json
+{
+  "notes": "Updated purchase note"
+}
+```
 
 Only DRAFT purchases may be updated.
 
-### 6.5 Finalize Purchase
+### 5.4 Finalize a Purchase
 
-**POST** `/api/v1/purchases/{id}/finalize/`
+**POST** `/api/v1/purchases/101/finalize/`
+
+Headers:
+
+```http
+Authorization: Bearer <access_token>
+Idempotency-Key: purchase-finalize-101
+Content-Type: application/json
+```
 
 Request:
 
@@ -747,7 +648,7 @@ Request:
 }
 ```
 
-Response — 200:
+Response — 200 OK:
 
 ```json
 {
@@ -763,49 +664,24 @@ Response — 200:
 
 Finalization must atomically:
 
-- Validate the invoice.
-- Validate the party and shop ownership.
-- Validate the item specifications and pricing.
+- Validate the invoice and party.
+- Validate item specifications and pricing.
 - Create inventory movements.
-- Create relevant money and/or gold account entries.
-- Store the pricing and calculation snapshot.
+- Create relevant money and/or gold ledger entries.
+- Save pricing and calculation snapshots.
 - Record the audit event.
-
-A draft must not affect inventory or account balances.
-
-### 6.6 Purchase Calculation Rules
-
-The initial calculation uses weight and price per gram.
-
-The backend must not trust a client-provided grand total.
-
-The following remain open:
-
-- Whether all purchase categories use the same pricing basis.
-- How purity affects the purchase price.
-- Whether deductions, melting loss, or other fees apply.
-- How a purchase affects the party's money and gold balances.
-- How consigned gold is recorded separately from shop-owned purchases.
 
 ---
 
-## 7. Sales
+## 6. Sales Workflow
 
 Sales represent gold items sold by the shop.
 
-The backend is responsible for all financial calculations. The frontend may display a preview, but the backend must validate and calculate the authoritative amounts.
+The backend calculates and validates authoritative invoice totals.
 
-### 7.1 List Sales
+The frontend must not submit or overwrite authoritative final totals.
 
-**GET** `/api/v1/sales/`
-
-Optional filters:
-
-```text
-?status=FINALIZED&party_id=1&date_from=2026-11-01&date_to=2026-11-30
-```
-
-### 7.2 Create Sales Draft
+### 6.1 Create a Sales Draft
 
 **POST** `/api/v1/sales/`
 
@@ -833,7 +709,7 @@ Request:
 }
 ```
 
-Response — 201:
+Response — 201 Created:
 
 ```json
 {
@@ -846,11 +722,11 @@ Response — 201:
 }
 ```
 
-The draft may include a calculation preview, but the final calculation must be performed and validated by the backend during finalization.
+The draft may contain a calculation preview, but the backend must calculate and validate the authoritative amounts during finalization.
 
-### 7.3 Initial Sales Calculation Model
+### 6.2 Sales Calculation Model
 
-Based on the shop owner's initial explanation, the proposed calculation model is:
+The initial calculation model described by the shop owner is:
 
 **Step 1 — Base Amount**
 
@@ -864,23 +740,17 @@ Base Amount = Weight × Gold Price per Gram
 Wage Amount = Base Amount × Wage Percent / 100
 ```
 
-The wage percentage is associated with the relevant gold item.
-
 **Step 3 — Profit**
 
 ```text
 Profit Amount = Base Amount × 7 / 100
 ```
 
-The initial profit rate is 7%.
-
 **Step 4 — Tax on Wage**
 
 ```text
 Wage Tax = Wage Amount × 3 / 100
 ```
-
-The initial tax rate is 3% of the wage amount, based on the current business explanation.
 
 **Step 5 — Final Amount**
 
@@ -892,17 +762,7 @@ Base Amount
 + Wage Tax
 ```
 
-Equivalent formula:
-
-```text
-Final Amount =
-Base Amount
-× (1 + Wage Percent / 100)
-+ (Base Amount × 7 / 100)
-+ (Base Amount × Wage Percent / 100 × 3 / 100)
-```
-
-The initial rates are:
+The initial values are:
 
 | Parameter | Initial value |
 |---|---:|
@@ -910,11 +770,9 @@ The initial rates are:
 | Wage tax rate | 3% |
 | Wage rate | Depends on the item |
 
-These values are initial business assumptions and must be configurable. They must not be hard-coded into calculation logic.
+These are initial business assumptions, not confirmed legal tax rules.
 
-**Important:** This is the initial model described by the shop owner. The legal tax base and applicable tax rules must be confirmed with the accountant before production use.
-
-### 7.4 Calculation Example
+### 6.3 Sales Calculation Example
 
 Input:
 
@@ -972,60 +830,66 @@ Response example after finalization:
 }
 ```
 
-The example assumes no purity adjustment because the item's purity equals the reference purity.
+This example assumes no purity adjustment because the item's purity equals the reference purity.
 
-### 7.5 Purity and Pricing
+### 6.4 Retrieve a Sale
 
-The pricing snapshot must include the reference purity used for the gold price.
+**GET** `/api/v1/sales/201/`
 
-If the item's purity differs from the reference purity, the backend must apply an explicit conversion policy.
+Example response:
 
-A proposed conversion model is:
-
-```text
-Purity Factor = Item Purity / Reference Purity
-
-Adjusted Base Amount =
-Weight × Gold Price per Gram × Purity Factor
+```json
+{
+  "data": {
+    "id": 201,
+    "invoice_number": "SAL-000201",
+    "party_id": 1,
+    "invoice_date": "2026-11-12",
+    "status": "DRAFT",
+    "grand_total_toman": "0",
+    "items": [
+      {
+        "product_id": 1,
+        "description": "Gold Ring",
+        "purity": 750,
+        "weight_grams": "5.250",
+        "quantity": 1,
+        "wage_percent": "7.00"
+      }
+    ],
+    "pricing_snapshot": {
+      "gold_price_per_gram_toman": "8500000",
+      "reference_purity": 750
+    }
+  }
+}
 ```
 
-This formula is a proposed technical model only. It must be confirmed for each applicable gold category before production use.
+### 6.5 Update a Sales Draft
 
-The backend must not silently assume that all product categories use identical purity conversion rules.
+**PATCH** `/api/v1/sales/201/`
 
-### 7.6 Calculation Snapshot
+Request:
 
-Every finalized sale must preserve:
-
-- Gold price per gram.
-- Reference purity.
-- Item purity.
-- Weight and quantity.
-- Wage percentage.
-- Wage amount.
-- Profit percentage.
-- Profit amount.
-- Tax percentage.
-- Tax amount.
-- Applied calculation policy/version.
-- Calculated line total.
-- Final invoice total.
-
-Changing the daily gold price or calculation settings must never change historical finalized invoices.
-
-### 7.7 Retrieve Sale
-
-**GET** `/api/v1/sales/{id}/`
-
-### 7.8 Update Sales Draft
-
-**PATCH** `/api/v1/sales/{id}/`
+```json
+{
+  "notes": "Updated sales note"
+}
+```
 
 Only DRAFT sales may be updated.
 
-### 7.9 Finalize Sale
+### 6.6 Finalize a Sale
 
-**POST** `/api/v1/sales/{id}/finalize/`
+**POST** `/api/v1/sales/201/finalize/`
+
+Headers:
+
+```http
+Authorization: Bearer <access_token>
+Idempotency-Key: sale-finalize-201
+Content-Type: application/json
+```
 
 Request:
 
@@ -1035,7 +899,7 @@ Request:
 }
 ```
 
-Response — 200:
+Response — 200 OK:
 
 ```json
 {
@@ -1056,35 +920,52 @@ Response — 200:
 Finalization must atomically:
 
 - Validate stock availability.
-- Validate item ownership and sale eligibility.
+- Validate product ownership and sale eligibility.
 - Calculate and persist final totals.
 - Create inventory movements.
 - Create money and/or gold account entries.
 - Save pricing and calculation snapshots.
 - Record the audit event.
 
-### 7.10 Sales Calculation Status
+### 6.7 Calculation Snapshot
 
-The initial model is recorded as a proposed business rule based on the shop owner's explanation.
+A finalized sale must preserve the values used in its calculation, including:
 
-The following still require confirmation:
+- Gold price per gram.
+- Reference purity.
+- Item purity.
+- Weight and quantity.
+- Wage percentage and amount.
+- Profit percentage and amount.
+- Tax percentage and amount.
+- Applied calculation policy/version.
+- Calculated line total.
+- Final invoice total.
 
-- Whether the 7% profit rate applies to every product category.
-- Whether the 3% tax rate and its wage-only base are applicable to every sale.
-- Legal tax treatment.
-- Purity conversion rules.
-- Monetary rounding policy.
-- Treatment of consigned items sold by the shop.
+Changing the daily gold price or calculation settings must never change a historical finalized invoice.
+
+### 6.8 Purity Conversion
+
+The API Contract proposes the following conversion model:
+
+```text
+Purity Factor = Item Purity / Reference Purity
+
+Adjusted Base Amount =
+Weight × Gold Price per Gram × Purity Factor
+```
+
+This is a proposed model only. It must not be treated as a confirmed rule until the relevant business policy is approved.
 
 ---
 
-## 8. Invoice Lifecycle, Returns, and Reversals
+## 7. Invoice Lifecycle, Returns, and Reversals
 
 Supported invoice statuses:
 
-- DRAFT
-- FINALIZED
-- REVERSED
+- `DRAFT`
+- `FINALIZED`
+- `REVERSED`
 
 Allowed transitions:
 
@@ -1092,20 +973,17 @@ Allowed transitions:
 DRAFT → FINALIZED → REVERSED
 ```
 
-### 8.1 Lifecycle Rules
+### 7.1 Reverse a Purchase
 
-1. Draft invoices may be edited or cancelled.
-2. Draft invoices do not affect inventory or account balances.
-3. Finalized invoices cannot be silently edited or deleted.
-4. Reversal requires a reason and appropriate permission.
-5. Reversal creates compensating inventory and account ledger entries.
-6. The original invoice and its audit history remain available.
-7. Finalization and reversal must be atomic database transactions.
-8. An already reversed invoice cannot be reversed again.
+**POST** `/api/v1/purchases/101/reverse/`
 
-### 8.2 Reverse Purchase
+Headers:
 
-**POST** `/api/v1/purchases/{id}/reverse/`
+```http
+Authorization: Bearer <access_token>
+Idempotency-Key: purchase-reverse-101
+Content-Type: application/json
+```
 
 Request:
 
@@ -1115,26 +993,12 @@ Request:
 }
 ```
 
-### 8.3 Reverse Sale
-
-**POST** `/api/v1/sales/{id}/reverse/`
-
-Request:
-
-```json
-{
-  "reason": "Incorrect invoice"
-}
-```
-
-Both endpoints return the updated invoice status and reversal reference.
-
-Example:
+Response — 200 OK:
 
 ```json
 {
   "data": {
-    "invoice_id": 201,
+    "invoice_id": 101,
     "status": "REVERSED",
     "reversal_id": 401,
     "reversed_at": "2026-11-12T12:00:00Z"
@@ -1142,52 +1006,105 @@ Example:
 }
 ```
 
-### 8.4 Reversal Versus Physical Return
+### 7.2 Reverse a Sale
 
-A reversal and a physical return are not automatically the same operation.
+**POST** `/api/v1/sales/201/reverse/`
 
-- A reversal compensates for the accounting and inventory effects of an incorrect finalized transaction.
-- A physical return represents gold actually being returned to the shop or to the customer.
+Headers:
+
+```http
+Authorization: Bearer <access_token>
+Idempotency-Key: sale-reverse-201
+Content-Type: application/json
+```
+
+Request:
+
+```json
+{
+  "reason": "Incorrect invoice"
+}
+```
+
+Response — 200 OK:
+
+```json
+{
+  "data": {
+    "invoice_id": 201,
+    "status": "REVERSED",
+    "reversal_id": 402,
+    "reversed_at": "2026-11-12T12:05:00Z"
+  }
+}
+```
+
+Reversal creates compensating inventory and account ledger entries.
+
+The original invoice and audit history remain available.
+
+### 7.3 Reversal Versus Physical Return
+
+A reversal and a physical return are different operations.
+
+- Reversal compensates for the effects of an incorrect finalized transaction.
+- A physical return represents gold actually returned to the shop or customer.
 - A reversal must not increase stock unless the physical inventory situation justifies that movement.
 - Return operations must reference the original transaction where applicable.
 
-### 8.5 Partial Returns
+### 7.4 Partial Returns
 
-Partial returns are not fully defined in this initial contract.
+The following endpoint is proposed in the API Contract but is not yet a finalized implementation requirement:
 
-A future return endpoint may be introduced:
+**POST** `/api/v1/sales/201/returns/`
 
-**POST** `/api/v1/sales/{id}/returns/`
+Illustrative request:
 
-The implementation must define:
+```json
+{
+  "items": [
+    {
+      "original_item_id": 1,
+      "quantity": 1,
+      "weight_grams": "2.500",
+      "physical_item_received": true
+    }
+  ],
+  "reason": "Partial customer return"
+}
+```
 
-- Which original line items are being returned.
-- Returned quantity and weight.
-- Whether the physical item has been received.
-- The corresponding money and gold account adjustments.
-- How previous payments are reconciled.
+This example is illustrative only. The exact request and response schema must be approved before implementation.
 
-**Status: OPEN — partial return workflow requires business approval.**
+The return workflow must define returned quantity and weight, physical receipt, money and gold account adjustments, and previous payment reconciliation.
 
-### 8.6 Payments on Reversed Invoices
+### 7.5 Payments on Reversed Invoices
 
-If payments already exist for an invoice being reversed, the backend must not silently delete or ignore them.
+Payments already recorded against a reversed invoice must not be silently deleted or ignored.
 
-The reversal workflow must preserve payment history and record any required refund, credit, or outstanding balance adjustment.
+The backend must preserve payment history and record any required refund, credit, or outstanding balance adjustment.
 
-Exact refund and settlement behavior remains an open business decision.
+The exact settlement policy remains open.
 
 ---
 
-## 9. Payments
+## 8. Payments
 
-Payments record money or gold received or paid by the shop.
+Payments may represent money or gold.
 
-The initial payment example below describes a money payment. Gold payments must use explicit weight and purity fields and must not be represented as money amounts.
+These are separate payment types and must update the appropriate ledger.
 
-### 9.1 Create Money Payment
+### 8.1 Create a Money Payment
 
 **POST** `/api/v1/payments/`
+
+Headers:
+
+```http
+Authorization: Bearer <access_token>
+Idempotency-Key: payment-money-301
+Content-Type: application/json
+```
 
 Request:
 
@@ -1204,19 +1121,7 @@ Request:
 }
 ```
 
-Supported directions:
-
-- RECEIVED
-- PAID
-
-Supported payment methods:
-
-- CASH
-- CARD
-- BANK_TRANSFER
-- OTHER
-
-Response — 201:
+Response — 201 Created:
 
 ```json
 {
@@ -1233,11 +1138,31 @@ Response — 201:
 }
 ```
 
-### 9.2 Gold Payment
+Supported directions:
 
-The contract must support gold payments separately from money payments.
+- `RECEIVED`
+- `PAID`
 
-Proposed request structure:
+Supported payment methods:
+
+- `CASH`
+- `CARD`
+- `BANK_TRANSFER`
+- `OTHER`
+
+### 8.2 Create a Gold Payment
+
+**POST** `/api/v1/payments/`
+
+Headers:
+
+```http
+Authorization: Bearer <access_token>
+Idempotency-Key: payment-gold-302
+Content-Type: application/json
+```
+
+Request:
 
 ```json
 {
@@ -1252,37 +1177,67 @@ Proposed request structure:
 }
 ```
 
-A gold payment must update the relevant gold ledger, not the money ledger.
+Illustrative response — 201 Created:
 
-Whether gold and money can be combined in one settlement and how their values are reconciled remain open business decisions.
-
-### 9.3 List Payments
-
-**GET** `/api/v1/payments/`
-
-Optional filters:
-
-```text
-?party_id=1&invoice_id=201&payment_type=MONEY&direction=RECEIVED
+```json
+{
+  "data": {
+    "id": 302,
+    "party_id": 1,
+    "invoice_id": 201,
+    "payment_type": "GOLD",
+    "direction": "RECEIVED",
+    "weight_grams": "2.500",
+    "purity": 750,
+    "payment_date": "2026-11-12"
+  }
+}
 ```
 
-### 9.4 Payment Rules
+A gold payment updates the gold ledger, not the money ledger.
 
-- Payments must reference a valid party.
-- Invoice-linked payments must reference an invoice belonging to the same party and shop.
-- A payment without an invoice may be permitted for account settlement, subject to the agreed business rules.
-- Payment records must be auditable.
-- Corrections must use reversal or adjustment records, not silent deletion.
-- Invoice total and paid amount must remain separate.
-- Overpayments must be handled through an explicit credit or settlement rule.
-- A payment must not be applied to an invoice from another shop.
-- Gold payments must preserve weight and purity.
+### 8.3 List Payments
 
-### 9.5 Payment Reversal
+**GET** `/api/v1/payments/?party_id=1&invoice_id=201&payment_type=MONEY&direction=RECEIVED&page=1&page_size=20`
 
-Proposed endpoint:
+Example response:
 
-**POST** `/api/v1/payments/{id}/reverse/`
+```json
+{
+  "data": [
+    {
+      "id": 301,
+      "party_id": 1,
+      "invoice_id": 201,
+      "payment_type": "MONEY",
+      "direction": "RECEIVED",
+      "amount_toman": "20000000",
+      "payment_method": "CASH",
+      "payment_date": "2026-11-12"
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "page_size": 20,
+    "total_items": 1,
+    "total_pages": 1
+  }
+}
+```
+
+### 8.4 Payment Reversal
+
+The following endpoint is proposed in the API Contract:
+
+**POST** `/api/v1/payments/301/reverse/`
+
+Headers:
+
+```http
+Authorization: Bearer <access_token>
+Idempotency-Key: payment-reverse-301
+Content-Type: application/json
+```
 
 Request:
 
@@ -1292,23 +1247,41 @@ Request:
 }
 ```
 
-The reversal must create compensating ledger entries and preserve the original payment.
+Illustrative response:
 
-**Status: OPEN — exact payment reversal, refund, and overpayment policies require business confirmation.**
+```json
+{
+  "data": {
+    "payment_id": 301,
+    "status": "REVERSED",
+    "reversal_id": 501,
+    "reversed_at": "2026-11-12T13:00:00Z"
+  }
+}
+```
+
+This response is illustrative. The final response schema and refund behavior require team approval.
+
+### 8.5 Payment Rules
+
+- Payments must reference a valid party.
+- Invoice-linked payments must reference an invoice belonging to the same party and shop.
+- Invoice total and paid amount must remain separate.
+- Gold payments must preserve weight and purity.
+- Payment corrections must preserve the original record.
+- Overpayments and payments without invoices require explicit business rules.
 
 ---
 
-## 10. Party Accounts and Balances
+## 9. Party Balances and Ledger
 
-Party balances are derived from financial and gold ledger entries.
+Money and gold balances are maintained separately.
 
-Money and physical gold must be tracked separately.
+### 9.1 Retrieve a Party Balance
 
-### 10.1 Retrieve Party Balance
+**GET** `/api/v1/parties/1/balance/`
 
-**GET** `/api/v1/parties/{id}/balance/`
-
-Response:
+Response — 200 OK:
 
 ```json
 {
@@ -1336,47 +1309,53 @@ Definitions are from the shop's perspective:
 - `gold_owed_by_party_grams`: gold the party owes the shop.
 - `gold_owed_to_party_grams`: gold the shop owes the party.
 
-Gold balances must preserve purity distinctions. Different purities must not be combined without an explicit conversion rule.
+Different gold purities must not be combined without an explicit conversion rule.
 
-### 10.2 Party Ledger
+### 9.2 Retrieve a Party Ledger
 
-**GET** `/api/v1/parties/{id}/ledger/`
+**GET** `/api/v1/parties/1/ledger/?date_from=2026-11-01&date_to=2026-11-30&type=GOLD`
 
-Optional filters:
+Example response:
 
-```text
-?date_from=2026-11-01&date_to=2026-11-30&type=GOLD
+```json
+{
+  "data": [
+    {
+      "entry_id": 701,
+      "entry_type": "GOLD_PAYMENT",
+      "direction": "RECEIVED",
+      "weight_grams": "2.500",
+      "purity": 750,
+      "source_type": "PAYMENT",
+      "source_id": 302,
+      "transaction_date": "2026-11-12",
+      "running_balance_grams": "0.000"
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "page_size": 20,
+    "total_items": 1,
+    "total_pages": 1
+  }
+}
 ```
 
-Returns chronological financial and gold transactions, with:
+The ledger must return chronological entries, source references, and running balances.
 
-- Entry ID.
-- Entry type.
-- Direction.
-- Amount or weight.
-- Purity where applicable.
-- Source transaction reference.
-- Transaction date.
-- Running balance.
+### 9.3 Opening Party Balances
 
-### 10.3 Ledger Rules
+The following endpoint is proposed in the API Contract:
 
-- Ledger entries are the source of truth for party balances.
-- A balance summary may be cached for performance, but it must be reconcilable with the ledger.
-- Ledger entries must not be silently edited or deleted.
-- Corrections must create new compensating entries.
-- Each entry must reference its source document where applicable.
-- Money and gold balances must never be merged into one numeric balance.
+**POST** `/api/v1/parties/1/opening-balances/`
 
-### 10.4 Opening Balances
+Headers:
 
-The shop currently has historical records maintained outside Zarva.
-
-The initial data migration must support recording opening money and gold balances for parties.
-
-Proposed endpoint:
-
-**POST** `/api/v1/parties/{id}/opening-balances/`
+```http
+Authorization: Bearer <access_token>
+Idempotency-Key: opening-balance-party-1
+Content-Type: application/json
+```
 
 Request:
 
@@ -1394,25 +1373,32 @@ Request:
 }
 ```
 
-Opening balance entries must:
+Illustrative response:
 
-- Be created only by authorized users.
-- Be recorded in the relevant ledgers.
-- Include an effective date and description.
-- Be auditable.
-- Not overwrite existing ledger history.
+```json
+{
+  "data": {
+    "id": 801,
+    "party_id": 1,
+    "effective_date": "2026-11-01",
+    "status": "RECORDED"
+  }
+}
+```
 
-**Status: PROPOSED — opening balance workflow and migration approval required.**
+Opening balances must create ledger entries and must not overwrite existing history.
+
+The endpoint's final response schema and migration workflow require approval.
 
 ---
 
-## 11. Reports
+## 10. Reports
 
-### 11.1 Dashboard Summary
+### 10.1 Dashboard Summary
 
 **GET** `/api/v1/reports/dashboard/`
 
-Response:
+Response — 200 OK:
 
 ```json
 {
@@ -1426,60 +1412,82 @@ Response:
 }
 ```
 
-### 11.2 Sales Report
+### 10.2 Sales Report
 
-**GET** `/api/v1/reports/sales/`
+**GET** `/api/v1/reports/sales/?date_from=2026-11-01&date_to=2026-11-30`
 
-Optional filters:
+Illustrative response:
 
-```text
-?date_from=2026-11-01&date_to=2026-11-30
+```json
+{
+  "data": {
+    "date_from": "2026-11-01",
+    "date_to": "2026-11-30",
+    "total_sales_toman": "50966212.50",
+    "invoice_count": 1
+  }
+}
 ```
 
-### 11.3 Purchases Report
+### 10.3 Purchases Report
 
-**GET** `/api/v1/reports/purchases/`
+**GET** `/api/v1/reports/purchases/?date_from=2026-11-01&date_to=2026-11-30`
 
-Optional filters:
+Illustrative response:
 
-```text
-?date_from=2026-11-01&date_to=2026-11-30
+```json
+{
+  "data": {
+    "date_from": "2026-11-01",
+    "date_to": "2026-11-30",
+    "total_purchases_toman": "84000000",
+    "invoice_count": 1
+  }
+}
 ```
 
-### 11.4 Inventory Report
+### 10.4 Inventory Report
 
-Proposed endpoint:
+**GET** `/api/v1/reports/inventory/?category=NEW_GOLD&ownership_type=SHOP_OWNED`
 
-**GET** `/api/v1/reports/inventory/`
+This endpoint is proposed in the API Contract.
 
-Optional filters:
+Illustrative response:
 
-```text
-?category=NEW_GOLD&ownership_type=SHOP_OWNED
+```json
+{
+  "data": [
+    {
+      "category": "NEW_GOLD",
+      "ownership_type": "SHOP_OWNED",
+      "quantity": 80,
+      "weight_grams": "500.000"
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "page_size": 20,
+    "total_items": 1,
+    "total_pages": 1
+  }
+}
 ```
 
-### 11.5 Report Rules
+Reports must include only authorized shop data.
 
-- Reports must include only authorized shop data.
-- Finalized transactions are included by default.
-- Reversed transactions must not be counted as active transactions.
-- Report definitions must specify how returns and reversals affect totals.
-- Inventory valuation must not be confused with physical inventory weight.
-- Profit reporting must use a documented cost and valuation method.
-
-Advanced profit calculations, export formats, and detailed accounting reports remain outside the initial reporting scope unless explicitly prioritized.
+Reversed transactions must not be counted as active transactions. Return and reversal treatment must follow approved report definitions.
 
 ---
 
-## 12. QR and Digital Product Identity
+## 11. QR and Digital Product Identity
 
-The MVP includes digital product identification and QR support.
+QR functionality is included in the MVP.
 
-### 12.1 Retrieve Product QR Information
+### 11.1 Retrieve Product QR Information
 
-**GET** `/api/v1/products/{id}/qr/`
+**GET** `/api/v1/products/1/qr/`
 
-Response:
+Response — 200 OK:
 
 ```json
 {
@@ -1491,21 +1499,31 @@ Response:
 }
 ```
 
-The QR payload must contain an opaque product identifier or a secure reference, not sensitive customer or financial information.
+The QR payload must not contain sensitive customer or financial information.
 
-### 12.2 Generate or Regenerate QR
+### 11.2 Generate or Regenerate QR
 
-**POST** `/api/v1/products/{id}/qr/`
+**POST** `/api/v1/products/1/qr/`
 
-The backend creates or returns the QR identity associated with the product.
+Illustrative response:
 
-A QR identity must not accidentally create a second product record.
+```json
+{
+  "data": {
+    "product_id": 1,
+    "qr_code_id": "ZARVA-ITEM-000001",
+    "qr_payload": "ZARVA-ITEM-000001"
+  }
+}
+```
 
-### 12.3 Lookup by QR
+QR generation must not create a duplicate product record.
 
-**GET** `/api/v1/qr/{qr_code_id}/`
+### 11.3 Lookup by QR
 
-Response:
+**GET** `/api/v1/qr/ZARVA-ITEM-000001/`
+
+Response — 200 OK:
 
 ```json
 {
@@ -1522,38 +1540,21 @@ Response:
 
 Only authorized users may retrieve product information.
 
-QR generation, printing, and scanning are part of the MVP scope. The exact printable label layout is a frontend responsibility.
+The exact QR asset format, printing behavior, and individual-item versus grouped-stock relationship must be finalized with the product data model.
 
 ---
 
-## 13. Daily Closing
+## 12. Daily Closing
 
-Daily closing is included in the MVP requirements.
+Daily closing is part of the MVP.
 
-### 13.1 Retrieve Daily Closing
+The following endpoints are proposed in the API Contract.
 
-**GET** `/api/v1/daily-closing/`
+### 12.1 Retrieve Daily Closing
 
-Optional filters:
+**GET** `/api/v1/daily-closing/?date=2026-11-12`
 
-```text
-?date=2026-11-12
-```
-
-### 13.2 Create Daily Closing
-
-**POST** `/api/v1/daily-closing/`
-
-Request:
-
-```json
-{
-  "closing_date": "2026-11-12",
-  "notes": "Daily closing"
-}
-```
-
-Response — 201:
+Illustrative response:
 
 ```json
 {
@@ -1566,11 +1567,41 @@ Response — 201:
 }
 ```
 
-### 13.3 Daily Closing Rules
+### 12.2 Create Daily Closing
 
-The backend must define which finalized transactions and balances are included in a daily closing.
+**POST** `/api/v1/daily-closing/`
 
-A closing record should preserve a snapshot of relevant totals, including:
+Headers:
+
+```http
+Authorization: Bearer <access_token>
+Idempotency-Key: daily-close-2026-11-12
+Content-Type: application/json
+```
+
+Request:
+
+```json
+{
+  "closing_date": "2026-11-12",
+  "notes": "Daily closing"
+}
+```
+
+Illustrative response — 201 Created:
+
+```json
+{
+  "data": {
+    "id": 501,
+    "closing_date": "2026-11-12",
+    "status": "CLOSED",
+    "created_at": "2026-11-12T18:00:00Z"
+  }
+}
+```
+
+The closing should preserve a snapshot of relevant totals, including:
 
 - Sales totals.
 - Purchase totals.
@@ -1579,19 +1610,246 @@ A closing record should preserve a snapshot of relevant totals, including:
 - Closing inventory summary.
 - Outstanding party balances, where applicable.
 
-A daily closing must not silently modify historical invoices or ledger entries.
-
-Whether a closed day can be reopened, and who may authorize reopening, requires business approval.
-
-**Status: PROPOSED — exact daily closing calculations and reopening permissions require confirmation.**
+The exact closing calculations and reopening permissions remain open under `BD-16`.
 
 ---
 
-## 14. Idempotency and Duplicate Prevention
+## 13. Audit Logs
+
+The audit endpoint is proposed in the API Contract.
+
+### 13.1 Retrieve Audit Logs
+
+**GET** `/api/v1/audit-logs/?resource_type=SALE&resource_id=201&date_from=2026-11-01`
+
+Illustrative response:
+
+```json
+{
+  "data": [
+    {
+      "id": 901,
+      "actor_id": 1,
+      "shop_id": 1,
+      "action": "SALE_FINALIZED",
+      "resource_type": "SALE",
+      "resource_id": 201,
+      "timestamp": "2026-11-12T11:00:00Z",
+      "reason": null
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "page_size": 20,
+    "total_items": 1,
+    "total_pages": 1
+  }
+}
+```
+
+Audit logs must:
+
+- Preserve important business actions.
+- Exclude sensitive credentials and tokens.
+- Be accessible only to authorized users.
+- Preserve the history of financial and inventory-changing operations.
+
+The final audit response schema and access permissions remain open under `TD-02`.
+
+---
+
+## 14. Opening Inventory Migration
+
+The MVP requires migration of opening inventory from the shop's existing paper records.
+
+The API Contract identifies `OPENING_BALANCE` as an inventory movement type and includes opening balance support for party accounts.
+
+However, it does not yet define a dedicated opening-inventory creation endpoint or request schema.
+
+Therefore, the following is a **contract gap**, not an implemented API example.
+
+Before implementation, the team must define:
+
+- Whether opening inventory is recorded per physical product or as grouped stock.
+- How ownership is represented.
+- How purity, weight, and quantity are recorded.
+- How the opening date is stored.
+- Which permissions are required.
+- How duplicate migration requests are prevented.
+- How the operation creates inventory ledger and audit records.
+
+The team should add an explicit endpoint to `API_CONTRACT.md` before frontend integration.
+
+---
+
+## 15. Daily Gold Price
+
+The MVP requires daily gold price management and historical price snapshots.
+
+The current API Contract describes pricing snapshots in purchase and sales requests but does not define a dedicated endpoint for retrieving or managing the daily gold price.
+
+Therefore, no final endpoint example is defined here.
+
+Before implementation, the contract must specify:
+
+- How the current gold price is retrieved.
+- How an authorized user records or updates a price.
+- Which purity the reference price represents.
+- Whether price history is retained.
+- Whether manual price overrides are allowed.
+- How the selected price is preserved in finalized invoices.
+
+A dedicated pricing endpoint and response schema must be agreed upon before frontend integration.
+
+---
+
+## 16. Error Response Examples
+
+All errors follow the standard structure defined in `API_CONTRACT.md`.
+
+### 16.1 Validation Error — 400 Bad Request
+
+Example: missing required weight.
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "The submitted data is invalid.",
+    "details": {
+      "weight_grams": [
+        "This field is required."
+      ]
+    }
+  }
+}
+```
+
+### 16.2 Authentication Error — 401 Unauthorized
+
+Example: missing or invalid access token.
+
+```json
+{
+  "error": {
+    "code": "AUTHENTICATION_REQUIRED",
+    "message": "Authentication is required.",
+    "details": {}
+  }
+}
+```
+
+### 16.3 Invalid Credentials — 401 Unauthorized
+
+```json
+{
+  "error": {
+    "code": "INVALID_CREDENTIALS",
+    "message": "The username or password is incorrect.",
+    "details": {}
+  }
+}
+```
+
+### 16.4 Permission Error — 403 Forbidden
+
+```json
+{
+  "error": {
+    "code": "PERMISSION_DENIED",
+    "message": "You do not have permission to perform this action.",
+    "details": {}
+  }
+}
+```
+
+### 16.5 Resource Not Found — 404 Not Found
+
+Example: requesting a resource that does not exist or is not accessible within the user's authorized shop.
+
+```json
+{
+  "error": {
+    "code": "RESOURCE_NOT_FOUND",
+    "message": "The requested resource was not found.",
+    "details": {}
+  }
+}
+```
+
+### 16.6 Invalid Invoice Status — 409 Conflict
+
+Example: attempting to finalize an invoice that has already been finalized.
+
+```json
+{
+  "error": {
+    "code": "INVALID_INVOICE_STATUS",
+    "message": "The invoice cannot be finalized in its current state.",
+    "details": {
+      "status": [
+        "Only DRAFT invoices can be finalized."
+      ]
+    }
+  }
+}
+```
+
+### 16.7 Idempotency Conflict — 409 Conflict
+
+Example: reusing an idempotency key with a different request payload.
+
+```json
+{
+  "error": {
+    "code": "IDEMPOTENCY_CONFLICT",
+    "message": "This idempotency key has already been used with a different request payload.",
+    "details": {}
+  }
+}
+```
+
+### 16.8 Insufficient Stock — 422 Unprocessable Entity
+
+```json
+{
+  "error": {
+    "code": "INSUFFICIENT_STOCK",
+    "message": "There is not enough available inventory to complete this sale.",
+    "details": {
+      "product_id": [
+        "Available quantity is insufficient."
+      ]
+    }
+  }
+}
+```
+
+### 16.9 Cross-Shop Access Denied
+
+The API Contract requires cross-shop access to be denied. Depending on the resource-disclosure policy, the backend may return 403 or 404.
+
+Example using the proposed error code:
+
+```json
+{
+  "error": {
+    "code": "CROSS_SHOP_ACCESS_DENIED",
+    "message": "The requested resource is not accessible.",
+    "details": {}
+  }
+}
+```
+
+The exact HTTP status and error-code mapping must be finalized by the backend team.
+
+---
+
+## 17. Idempotency and Duplicate Prevention
 
 Critical POST operations must support:
 
-```text
+```http
 Idempotency-Key: <unique-client-generated-key>
 ```
 
@@ -1605,265 +1863,139 @@ This applies at least to:
 - Opening balance creation.
 - Daily closing creation.
 
-### 14.1 Idempotency Rules
+### 17.1 Example: Payment Creation
 
-1. Repeating a request with the same key and same payload must not create duplicate records.
-2. The server should return the original result for a repeated successful request.
-3. Reusing the same key with a different payload must return HTTP 409.
-4. Idempotency records must be scoped to the authenticated shop, user or agreed client scope, and operation.
-5. Concurrent requests with the same key must not execute the same financial operation twice.
-6. The idempotency record and business operation must be coordinated transactionally.
-7. A failed operation must not leave partially applied inventory or account changes.
+First request:
 
-### 14.2 Idempotency Response
-
-A repeated successful request should return the original response and must not repeat its side effects.
-
-The exact retention period and storage strategy must be documented in the backend implementation.
-
----
-
-## 15. Audit Logging and Data Integrity
-
-The backend must maintain an audit trail for important business actions, including:
-
-- Login and logout events where applicable.
-- Party creation and update.
-- Product creation and update.
-- Invoice creation and finalization.
-- Invoice reversal.
-- Payment creation and reversal.
-- Inventory adjustment.
-- Opening balance creation.
-- QR identity generation.
-- Daily closing.
-- Permission-sensitive actions.
-
-Each audit event should include:
-
-- Audit event ID.
-- User or system actor.
-- Shop.
-- Action.
-- Affected resource type and ID.
-- Timestamp.
-- Relevant before/after information when appropriate.
-- Reason for sensitive corrections.
-
-### 15.1 Audit Rules
-
-- Audit events must not be silently edited or deleted through ordinary application operations.
-- Sensitive credentials and tokens must never be recorded in audit data.
-- Audit access must be permission-controlled.
-- Financial and inventory-changing operations must use database transactions.
-- Audit records for successful business operations must be committed consistently with those operations.
-
-### 15.2 Audit Endpoint
-
-Proposed endpoint:
-
-**GET** `/api/v1/audit-logs/`
-
-Optional filters:
-
-```text
-?resource_type=SALE&resource_id=201&date_from=2026-11-01
+```http
+POST /api/v1/payments/
+Authorization: Bearer <access_token>
+Idempotency-Key: payment-money-301
+Content-Type: application/json
 ```
 
-Only authorized users may access audit logs.
+Request body:
+
+```json
+{
+  "party_id": 1,
+  "invoice_id": 201,
+  "payment_type": "MONEY",
+  "direction": "RECEIVED",
+  "amount_toman": "20000000",
+  "payment_method": "CASH",
+  "payment_date": "2026-11-12",
+  "description": "Partial payment"
+}
+```
+
+Expected behavior:
+
+1. The first successful request creates the payment and returns HTTP 201.
+2. Repeating the same request with the same key and same payload must not create another payment.
+3. The server returns the original successful result for the repeated request.
+4. Reusing the same key with a different payload returns HTTP 409 with `IDEMPOTENCY_CONFLICT`.
+
+The idempotency record and the financial operation must be coordinated transactionally.
+
+### 17.2 Important Frontend Rule
+
+A new idempotency key should be generated for a new logical operation.
+
+A retry of the same logical operation must reuse its original key.
+
+The exact retention period and storage strategy remain open under `TD-01`.
 
 ---
 
-## 16. Multi-Shop Data Isolation
+## 18. Important Frontend Integration Rules
 
-The system is designed to support multiple shops in the future.
+The frontend team must follow these rules:
 
-The initial architecture may use a shared database and shared tables with a `shop_id` field.
-
-Rules:
-
-- Every business record belongs to a shop, directly or through a parent record.
-- Every authenticated user accesses only shops they are authorized to use.
-- The backend determines the active shop from verified membership/context.
-- Client-provided shop IDs must never bypass authorization.
-- Related objects must be checked for shop ownership before use.
-- Cross-shop access must be tested and denied.
-- List, retrieve, update, delete, and custom actions must all enforce shop isolation.
-- Background tasks and system operations must also preserve shop isolation.
-
-### 16.1 User and Shop Membership
-
-The data model must support a user-to-shop membership relationship.
-
-A user may be associated with one or more shops in the future, but the MVP may use one primary shop membership per user.
-
-The system must not assume that a client can select an arbitrary shop by sending a `shop_id`.
-
-### 16.2 System Administration
-
-System administrators may create and configure shops and their initial owner accounts.
-
-System administration permissions must be separate from ordinary shop-owner permissions.
-
-Access to operational shop data must require explicit authorization and must be auditable.
-
-### 16.3 Required Security Tests
-
-The backend test suite must verify that:
-
-- A user cannot retrieve another shop's party.
-- A user cannot update another shop's product.
-- A user cannot finalize another shop's invoice.
-- A user cannot access another shop's payments or balances.
-- A user cannot bypass isolation by changing an ID in the URL or request body.
+1. Send the access token in the `Authorization` header for protected endpoints.
+2. Use the exact field names and JSON structures defined by the API.
+3. Send weight and money values as decimal strings.
+4. Send percentage values as percentage points. For example, `"7.00"` means 7%.
+5. Never calculate or overwrite authoritative invoice totals on the client.
+6. Treat backend responses as the source of truth.
+7. Show validation errors next to relevant form fields where possible.
+8. Distinguish between `DRAFT`, `FINALIZED`, and `REVERSED` invoices.
+9. Do not allow finalized invoices to be silently edited or deleted.
+10. Use an idempotency key for critical POST operations.
+11. Refresh displayed inventory and balances after successful finalized transactions.
+12. Handle loading, success, validation, authentication, permission, and server-error states.
+13. Do not assume that hiding a frontend button is sufficient authorization.
+14. Never trust a client-provided `shop_id` as proof of access.
+15. Do not treat consigned gold as shop-owned inventory.
+16. Preserve historical invoice values even when the current gold price changes.
+17. Do not implement unresolved business policies as hard-coded assumptions.
 
 ---
 
-## 17. MVP API Scope
+## 19. Backend Implementation Notes
 
-The first usable release must prioritize the following complete business workflows:
+The backend team should ensure that:
 
-1. Authentication and current-user information.
-2. Party management.
-3. Product management and digital product identity.
-4. Daily gold price and pricing snapshots.
-5. Purchase draft creation and finalization.
-6. Sales draft creation, calculation, and finalization.
-7. Inventory management and movement history.
-8. Customer-owned consignment tracking.
-9. Money and gold account balances.
-10. Money and gold payment recording, according to the approved scope.
-11. Invoice search and reversal.
-12. Basic dashboard and reports.
-13. QR generation, printing, and scanning.
-14. Daily closing.
-15. Audit logging.
-16. Opening balance and inventory migration from existing paper records.
-
-The following remain outside the initial MVP unless explicitly prioritized:
-
-- Multi-branch transfers.
-- Subscription payment processing.
-- Payment gateway integration.
-- Native mobile applications.
-- Bank and tax authority integrations.
-- Advanced AI features.
-- Enterprise accounting integrations.
-- Advanced multi-user staff management.
-
-The MVP must still support the complete essential shop workflow rather than isolated demonstration screens.
+- Decimal-safe types are used for weights, money, prices, and percentages.
+- Floating-point arithmetic is not used for financial calculations.
+- Financial and inventory-changing operations use database transactions.
+- Draft invoices do not affect inventory or balances.
+- Finalized invoices preserve their original calculation snapshots.
+- Reversals create compensating ledger entries.
+- Inventory balances are derived from inventory movements.
+- Gold and monetary balances are maintained separately.
+- Customer-owned consignment gold is not treated as shop-owned inventory.
+- Shop-level data isolation is enforced on every business endpoint.
+- Idempotency records are scoped to the authorized shop and agreed operation scope.
+- Concurrent requests cannot execute the same financial operation twice.
+- Sensitive actions generate audit events.
+- Historical records are not silently overwritten.
+- Backend calculations follow approved business policies rather than client-provided totals.
 
 ---
 
-## 18. Core Business Rules
+## 20. Open Decisions and Contract Gaps
 
-1. Weight is stored in grams with up to three decimal places.
-2. Money is stored and exchanged in Toman.
-3. Financial calculations use decimal-safe arithmetic.
-4. Historical invoices preserve their original rates, percentages, and calculation results.
-5. Draft invoices do not affect inventory or balances.
-6. Finalized invoices are immutable.
-7. Reversals preserve the original record and create compensating entries.
-8. Inventory is maintained through a movement ledger.
-9. Customer-owned consignment gold must be tracked separately from shop-owned inventory.
-10. Monetary balances and physical gold balances are separate ledgers.
-11. Backend validation and authorization are mandatory.
-12. Finalization and reversal must be atomic.
-13. Product creation does not automatically increase inventory.
-14. The backend calculates authoritative invoice totals.
-15. The frontend must not be trusted to submit final financial totals.
-16. A finalized invoice must preserve its calculation snapshot.
-17. Different gold purities must not be combined without an explicit conversion rule.
-18. Payments and reversals must preserve historical records.
-19. All business records must be isolated by shop.
-20. Inventory and account corrections must be auditable.
+The following items must be resolved before the corresponding functionality is implemented as a finalized API.
 
----
-
-## 19. Open Business and Technical Decisions
-
-The following decisions must be confirmed with the shop owner/accountant or agreed by the technical team before production use.
-
-| ID | Decision | Status |
+| Item | Current status | Required action |
 |---|---|---|
-| BD-01 | Exact gold pricing and purity conversion rules for each product category | OPEN |
-| BD-02 | Legal tax calculation base and applicable tax policy | OPEN |
-| BD-03 | Whether the initial 7% profit rate applies to every sale category | OPEN |
-| BD-04 | Confirmation of the 3% tax rate and its wage-only calculation base | OPEN |
-| BD-05 | Rules for used, broken, melted, and bullion gold | OPEN |
-| BD-06 | Treatment of customer-owned consignment items | OPEN |
-| BD-07 | Whether purchase transactions require deductions or additional fees | OPEN |
-| BD-08 | Exact permissions for owner and staff roles | OPEN |
-| BD-09 | Negative inventory policy | OPEN |
-| BD-10 | Partial return and refund workflow | OPEN |
-| BD-11 | Payment without invoice and overpayment handling | OPEN |
-| BD-12 | Gold and money settlement rules | OPEN |
-| BD-13 | Monetary rounding policy | OPEN |
-| BD-14 | Trusted device registration, expiry, and revocation policy | OPEN |
-| BD-15 | Individual physical item versus grouped inventory modeling | OPEN |
-| BD-16 | Daily closing calculation and reopening permissions | OPEN |
-| BD-17 | Opening inventory and balance migration procedure | OPEN |
-| TD-01 | Idempotency retention and concurrency strategy | OPEN |
-| TD-02 | Audit record schema and access permissions | OPEN |
-| TD-03 | Exact API error codes and validation conventions | OPEN |
-| TD-04 | Final response schemas for all list and detail endpoints | OPEN |
+| Daily gold price management | Contract gap | Define current-price and price-history endpoints |
+| Opening inventory migration | Contract gap | Define explicit opening-inventory endpoint and schema |
+| Trusted device registration | Open — BD-14 | Define registration, expiry, and revocation |
+| Purchase purity conversion | Open — BD-01 | Confirm business pricing policy |
+| Sales purity conversion | Open — BD-01 | Confirm category-specific conversion rules |
+| Legal tax calculation | Open — BD-02, BD-04 | Confirm with accountant |
+| Profit rate applicability | Open — BD-03 | Confirm applicable product categories |
+| Consignment workflows | Open — BD-06 | Define intake, return, and sale behavior |
+| Negative stock | Open — BD-09 | Confirm shop policy |
+| Partial returns | Open — BD-10 | Define request, response, and accounting effects |
+| Payment reversal and refunds | Open — BD-11, BD-12 | Approve settlement behavior |
+| Monetary rounding | Open — BD-13 | Define calculation precision and final rounding |
+| Inventory item modeling | Open — BD-15 | Confirm individual versus grouped stock |
+| Daily closing | Open — BD-16 | Define totals, snapshots, and reopening |
+| Opening balances and migration | Proposed — BD-17 | Approve migration workflow |
+| Idempotency implementation | Open — TD-01 | Define retention and concurrency behavior |
+| Audit response schema | Open — TD-02 | Finalize fields and access permissions |
+| Error catalog | Open — TD-03 | Agree on final code and HTTP status mapping |
+| Response schemas | Open — TD-04 | Finalize list and detail responses |
 
-These decisions must be tracked and updated as the business owner and technical team confirm them.
+These items must be tracked and updated as the business owner and technical team confirm them.
 
 Unresolved decisions must not be silently converted into hard-coded production behavior.
 
 ---
 
-## 20. API Error Codes
+## 21. Scope and Maintenance
 
-The following error codes are proposed for consistent frontend and backend handling.
+These examples are aligned with `API_CONTRACT.md` version 1.2.
 
-| Code | Meaning |
-|---|---|
-| VALIDATION_ERROR | Submitted fields are invalid |
-| AUTHENTICATION_REQUIRED | User is not authenticated |
-| INVALID_CREDENTIALS | Login credentials are incorrect |
-| TOKEN_EXPIRED | Access or refresh token has expired |
-| PERMISSION_DENIED | User lacks required permission |
-| RESOURCE_NOT_FOUND | Requested resource does not exist or is inaccessible |
-| DUPLICATE_REQUEST | Request has already been processed |
-| IDEMPOTENCY_CONFLICT | Same idempotency key used with a different payload |
-| INVALID_INVOICE_STATUS | Operation is not allowed for the current invoice status |
-| INSUFFICIENT_STOCK | Available inventory is insufficient |
-| INVALID_PARTY | Party reference is invalid |
-| INVALID_PRODUCT | Product reference is invalid |
-| CROSS_SHOP_ACCESS_DENIED | Resource belongs to another shop |
-| INVALID_PAYMENT | Payment operation is invalid |
-| BUSINESS_RULE_VIOLATION | Operation violates an approved business rule |
-| INTERNAL_ERROR | Unexpected server error |
+They cover the documented MVP endpoints and clearly label proposed operations and contract gaps.
 
-These codes are proposed conventions. The backend team must implement and document the final list consistently.
+If an endpoint, field, response, status code, or business rule changes, both documents must be updated and reviewed by the frontend and backend teams.
 
----
+The API Contract remains the primary integration reference.
 
-## 21. API Contract Maintenance
-
-- Changes to endpoint paths, request fields, response fields, or business behavior must be documented.
-- Frontend and backend teams must agree on contract changes before implementation.
-- Breaking changes require a versioning decision.
-- API examples must be kept consistent with this document.
-- Business decisions must be reflected in the relevant API sections.
-- Open decisions must be updated when approved.
-- The API contract is the shared integration reference for all team members.
-- The document must be maintained in Git with meaningful commit messages.
-
-### Versioning Policy
-
-The API base path currently uses:
-
-```text
-/api/v1/
-```
-
-Non-breaking additions may be introduced within the existing version.
-
-Changes that break existing clients require a versioning decision and coordination between frontend and backend.
-
----
+The API Examples document provides practical illustrations and must not override the contract.
 
 **End of Document**
