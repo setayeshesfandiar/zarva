@@ -9,8 +9,16 @@
 
 @theme {
   --font-sans: "Vazirmatn", ui-sans-serif, system-ui, sans-serif;
+  --color-ivory: #F4EFE6;
+  --color-forest: #263C33;
+  --color-forest-light: #33503F;
+  --color-gold: #B39461;
+  --color-sand: #E4D9C8;
+  --color-espresso: #40382F;
+  --color-muted: #6B5F52;
+  --shadow-card: 0 2px 12px rgba(64, 56, 47, 0.08);
 }
 
 body {
-  background-color: #faf8f3;
+  background-color: var(--color-ivory);
 }
