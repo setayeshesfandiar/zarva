@@ -1,0 +1,195 @@
+from rest_framework import serializers
+
+from apps.parties.models import Party
+from apps.invoices.models import Invoice
+from .models import Payment, PartyLedgerEntry
+
+
+class PaymentCreateSerializer(serializers.Serializer):
+
+    party_id = serializers.IntegerField()
+
+    invoice_id = serializers.IntegerField(
+        required=False,
+        allow_null=True
+    )
+
+    direction = serializers.ChoiceField(
+        choices=Payment.Direction.choices
+    )
+
+    method = serializers.ChoiceField(
+        choices=Payment.Method.choices
+    )
+
+    amount_money = serializers.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        required=False,
+        allow_null=True
+    )
+
+    gold_weight_grams = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=3,
+        required=False,
+        allow_null=True
+    )
+
+    gold_purity = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=1,
+        max_value=1000
+    )
+
+    tracking_code = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=100
+    )
+
+    notes = serializers.CharField(
+        required=False,
+        allow_blank=True
+    )
+
+    idempotency_key = serializers.CharField(
+        required=False,
+        allow_null=True,
+        allow_blank=False,
+        max_length=100
+    )
+
+    def validate(self, attrs):
+
+        method = attrs['method']
+
+        if method == Payment.Method.MONEY:
+            if attrs.get('amount_money') is None:
+                raise serializers.ValidationError({
+                    'amount_money': 'مبلغ پرداخت الزامی است.'
+                })
+
+            if attrs['amount_money'] <= 0:
+                raise serializers.ValidationError({
+                    'amount_money': 'مبلغ باید بیشتر از صفر باشد.'
+                })
+
+            if attrs.get('gold_weight_grams') is not None:
+                raise serializers.ValidationError(
+                    'برای پرداخت نقدی وزن طلا وارد نکنید.'
+                )
+
+            if attrs.get('gold_purity') is not None:
+                raise serializers.ValidationError(
+                    'برای پرداخت نقدی عیار طلا وارد نکنید.'
+                )
+
+        elif method == Payment.Method.GOLD:
+            if attrs.get('gold_weight_grams') is None:
+                raise serializers.ValidationError({
+                    'gold_weight_grams': 'وزن طلا الزامی است.'
+                })
+
+            if attrs['gold_weight_grams'] <= 0:
+                raise serializers.ValidationError({
+                    'gold_weight_grams': 'وزن باید بیشتر از صفر باشد.'
+                })
+
+            if attrs.get('gold_purity') is None:
+                raise serializers.ValidationError({
+                    'gold_purity': 'عیار طلا الزامی است.'
+                })
+
+            if attrs.get('amount_money') is not None:
+                raise serializers.ValidationError(
+                    'برای پرداخت طلایی مبلغ نقدی وارد نکنید.'
+                )
+
+        party = Party.objects.filter(
+            id=attrs['party_id'],
+            shop_id=self.context['request'].user.shop_id,
+            is_active=True
+        ).first()
+
+        if not party:
+            raise serializers.ValidationError({
+                'party_id': 'طرف حساب پیدا نشد.'
+            })
+
+        attrs['party'] = party
+
+        invoice_id = attrs.pop('invoice_id', None)
+
+        if invoice_id:
+            invoice = Invoice.objects.filter(
+                id=invoice_id,
+                shop_id=self.context['request'].user.shop_id,
+                party=party,
+                status='FINALIZED'
+            ).first()
+
+            if not invoice:
+                raise serializers.ValidationError({
+                    'invoice_id': 'فاکتور معتبر و نهایی‌شده پیدا نشد.'
+                })
+
+            attrs['invoice'] = invoice
+        else:
+            attrs['invoice'] = None
+
+        attrs.pop('party_id')
+
+        return attrs
+
+
+class PaymentOutputSerializer(serializers.ModelSerializer):
+
+    party_name = serializers.CharField(
+        source='party.full_name',
+        read_only=True
+    )
+
+    invoice_number = serializers.CharField(
+        source='invoice.invoice_number',
+        read_only=True,
+        allow_null=True
+    )
+
+    class Meta:
+        model = Payment
+        fields = [
+            'id',
+            'party',
+            'party_name',
+            'invoice',
+            'invoice_number',
+            'direction',
+            'method',
+            'amount_money',
+            'gold_weight_grams',
+            'gold_purity',
+            'tracking_code',
+            'notes',
+            'created_at',
+        ]
+        read_only_fields = fields
+
+
+class LedgerEntrySerializer(serializers.ModelSerializer):
+
+    class Meta:
+        model = PartyLedgerEntry
+        fields = [
+            'id',
+            'payment',
+            'direction',
+            'method',
+            'amount_money',
+            'gold_weight_grams',
+            'gold_purity',
+            'description',
+            'created_at',
+        ]
+        read_only_fields = fields
