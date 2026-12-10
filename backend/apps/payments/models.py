@@ -125,75 +125,184 @@ class Payment(models.Model):
         return f'{self.direction} - {self.party.full_name}'
 
 
+
 class PartyLedgerEntry(models.Model):
     """
-    دفتر گردش اشخاص.
+    دفتر حساب اشخاص.
 
-    این جدول سابقه پرداخت‌ها را نگه می‌دارد.
-    برای هر پرداخت دقیقاً یک ردیف ساخته می‌شود.
+    PAYMENT: پرداخت یا دریافت پول/طلا
+    INVOICE: فاکتور نهایی‌شده
+    REVERSAL: سند معکوس یک ردیف قبلی
+
+    قرارداد علامت:
+    مثبت = طرف حساب به مغازه بدهکار است.
+    منفی = مغازه به طرف حساب بدهکار است.
     """
 
-    payment = models.OneToOneField(
+    class EntryType(models.TextChoices):
+        PAYMENT = 'PAYMENT', 'Payment'
+        INVOICE = 'INVOICE', 'Invoice'
+        REVERSAL = 'REVERSAL', 'Reversal'
+
+    payment = models.ForeignKey(
         Payment,
         on_delete=models.PROTECT,
-        related_name='ledger_entry'
+        related_name='ledger_entries',
+        null=True,
+        blank=True,
+    )
+
+    invoice = models.ForeignKey(
+        'invoices.Invoice',
+        on_delete=models.PROTECT,
+        related_name='ledger_entries',
+        null=True,
+        blank=True,
+    )
+
+    reversal_of = models.OneToOneField(
+        'self',
+        on_delete=models.PROTECT,
+        related_name='reversal_entry',
+        null=True,
+        blank=True,
+    )
+
+    entry_type = models.CharField(
+        max_length=10,
+        choices=EntryType.choices,
+        default=EntryType.PAYMENT,
+    )
+
+    # مشخص می‌کند این ردیف مربوط به کدام جزء است:
+    # MONEY ، GOLD_750 ، GOLD_585 و ...
+    component_key = models.CharField(
+        max_length=20,
+        default='MONEY',
     )
 
     shop = models.ForeignKey(
         'shops.Shop',
         on_delete=models.PROTECT,
-        related_name='party_ledger_entries'
+        related_name='party_ledger_entries',
     )
 
     party = models.ForeignKey(
         'parties.Party',
         on_delete=models.PROTECT,
-        related_name='ledger_entries'
+        related_name='ledger_entries',
     )
 
+    # فیلدهای قدیمی برای سازگاری با اطلاعات قبلی
     direction = models.CharField(
         max_length=10,
-        choices=Payment.Direction.choices
+        choices=Payment.Direction.choices,
+        blank=True,
+        default='',
     )
 
     method = models.CharField(
         max_length=10,
-        choices=Payment.Method.choices
+        choices=Payment.Method.choices,
+        blank=True,
+        default='',
     )
 
     amount_money = models.DecimalField(
         max_digits=18,
         decimal_places=2,
         null=True,
-        blank=True
+        blank=True,
     )
 
     gold_weight_grams = models.DecimalField(
         max_digits=12,
         decimal_places=3,
         null=True,
-        blank=True
+        blank=True,
     )
 
     gold_purity = models.PositiveSmallIntegerField(
         null=True,
-        blank=True
+        blank=True,
+    )
+
+    # مانده‌های علامت‌دار
+    money_delta = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=0,
+    )
+
+    gold_weight_delta = models.DecimalField(
+        max_digits=12,
+        decimal_places=3,
+        default=0,
     )
 
     description = models.CharField(
         max_length=255,
         blank=True,
-        default=''
+        default='',
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ['-created_at']
+        ordering = ['-created_at', '-id']
+
         indexes = [
-            models.Index(fields=['shop', 'party', 'created_at']),
-            models.Index(fields=['shop', 'method']),
+            models.Index(
+                fields=['shop', 'party', 'created_at'],
+            ),
+            models.Index(
+                fields=['shop', 'entry_type'],
+            ),
+            models.Index(
+                fields=['shop', 'party', 'gold_purity'],
+            ),
+        ]
+
+        constraints = [
+            # هر ردیف دقیقاً یک منبع دارد.
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        payment__isnull=False,
+                        invoice__isnull=True,
+                        reversal_of__isnull=True,
+                    )
+                    |
+                    Q(
+                        payment__isnull=True,
+                        invoice__isnull=False,
+                        reversal_of__isnull=True,
+                    )
+                    |
+                    Q(
+                        payment__isnull=True,
+                        invoice__isnull=True,
+                        reversal_of__isnull=False,
+                    )
+                ),
+                name='ledger_exactly_one_source',
+            ),
+
+            # هر جزء از هر پرداخت فقط یک بار ثبت می‌شود.
+            models.UniqueConstraint(
+                fields=['payment', 'component_key'],
+                condition=Q(payment__isnull=False),
+                name='unique_ledger_payment_component',
+            ),
+
+            # هر جزء از هر فاکتور فقط یک بار ثبت می‌شود.
+            models.UniqueConstraint(
+                fields=['invoice', 'component_key'],
+                condition=Q(invoice__isnull=False),
+                name='unique_ledger_invoice_component',
+            ),
         ]
 
     def __str__(self):
-        return f'{self.party.full_name} - {self.direction}'
+        return f'{self.party.full_name} - {self.entry_type} - {self.component_key}'
+    

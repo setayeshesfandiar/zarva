@@ -66,6 +66,7 @@ class PaymentCreateSerializer(serializers.Serializer):
         method = attrs['method']
 
         if method == Payment.Method.MONEY:
+
             if attrs.get('amount_money') is None:
                 raise serializers.ValidationError({
                     'amount_money': 'مبلغ پرداخت الزامی است.'
@@ -87,6 +88,7 @@ class PaymentCreateSerializer(serializers.Serializer):
                 )
 
         elif method == Payment.Method.GOLD:
+
             if attrs.get('gold_weight_grams') is None:
                 raise serializers.ValidationError({
                     'gold_weight_grams': 'وزن طلا الزامی است.'
@@ -184,12 +186,24 @@ class LedgerEntrySerializer(serializers.ModelSerializer):
         fields = [
             'id',
             'payment',
+            'invoice',
+            'reversal_of',
+            'entry_type',
+            'component_key',
             'direction',
             'method',
             'amount_money',
             'gold_weight_grams',
             'gold_purity',
+            'money_delta',
+            'gold_weight_delta',
             'description',
             'created_at',
         ]
         read_only_fields = fields
+class PaymentReverseSerializer(serializers.Serializer):
+    reason = serializers.CharField(
+        max_length=255,
+        allow_blank=False,
+        trim_whitespace=True
+    )

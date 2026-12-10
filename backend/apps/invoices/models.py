@@ -1,6 +1,9 @@
+
+from decimal import Decimal
+
 from django.conf import settings
-from django.db import models
 from django.core.validators import MinValueValidator
+from django.db import models
 from django.utils import timezone
 
 
@@ -136,7 +139,7 @@ class InvoiceItem(models.Model):
     weight_grams = models.DecimalField(
         max_digits=14,
         decimal_places=3,
-        validators=[MinValueValidator(0.001)],
+        validators=[MinValueValidator(Decimal('0.001'))],
     )
 
     purity = models.PositiveSmallIntegerField(

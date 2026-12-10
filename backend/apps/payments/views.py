@@ -1,8 +1,8 @@
 from decimal import Decimal
 
-from django.db.models import Sum
+ 
 from django.shortcuts import get_object_or_404
-
+from django.db.models import Exists, OuterRef, Sum
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -13,9 +13,11 @@ from .models import Payment, PartyLedgerEntry
 from .serializers import (
     PaymentCreateSerializer,
     PaymentOutputSerializer,
-    LedgerEntrySerializer
+    LedgerEntrySerializer,
+    PaymentReverseSerializer
 )
-from .services import create_payment
+
+from .services import create_payment, reverse_payment
 
 
 class PaymentListCreateView(APIView):
@@ -26,7 +28,7 @@ class PaymentListCreateView(APIView):
 
         queryset = Payment.objects.filter(
             shop_id=request.user.shop_id
-        ).select_related('party', 'invoice')
+        ).select_related('party', 'invoice').order_by('-created_at', '-id')
 
         party_id = request.query_params.get('party_id')
         direction = request.query_params.get('direction')
@@ -41,15 +43,23 @@ class PaymentListCreateView(APIView):
         if method:
             queryset = queryset.filter(method=method)
 
-        page = max(int(request.query_params.get('page', 1)), 1)
-        page_size = min(
-            max(int(request.query_params.get('page_size', 20)), 1),
-            100
-        )
+        try:
+            page = max(int(request.query_params.get('page', 1)), 1)
+            page_size = min(
+                max(int(request.query_params.get('page_size', 20)), 1),
+                100
+            )
+        except ValueError:
+            return Response({
+                'error': {
+                    'code': 'INVALID_PAGINATION',
+                    'message': 'شماره صفحه یا اندازه صفحه نامعتبر است.',
+                    'details': {}
+                }
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         total = queryset.count()
         start = (page - 1) * page_size
-
         results = queryset[start:start + page_size]
 
         return Response({
@@ -79,6 +89,7 @@ class PaymentListCreateView(APIView):
                 user=request.user,
                 validated_data=serializer.validated_data
             )
+
         except Exception as exc:
             from django.core.exceptions import ValidationError
 
@@ -119,6 +130,7 @@ class PaymentDetailView(APIView):
         })
 
 
+
 class PartyStatementView(APIView):
 
     permission_classes = [IsAuthenticated]
@@ -134,55 +146,119 @@ class PartyStatementView(APIView):
         entries = PartyLedgerEntry.objects.filter(
             shop_id=request.user.shop_id,
             party=party
+        ).order_by('-created_at', '-id')
+
+        # مانده واقعی پولی:
+        # مثبت = طرف حساب به فروشگاه بدهکار است.
+        money_balance = (
+            entries.aggregate(total=Sum('money_delta'))['total']
+            or Decimal('0')
         )
 
-        money_received = entries.filter(
-            method='MONEY',
-            direction='RECEIVED'
-        ).aggregate(total=Sum('amount_money'))['total'] or Decimal('0')
+        # شناسایی سندهای پرداختی که برگشت خورده‌اند.
+        reversed_entries = PartyLedgerEntry.objects.filter(
+            reversal_of=OuterRef('pk')
+        )
 
-        money_paid = entries.filter(
-            method='MONEY',
-            direction='PAID'
-        ).aggregate(total=Sum('amount_money'))['total'] or Decimal('0')
+        # فقط پرداخت‌هایی که هنوز برگشت نخورده‌اند.
+        payment_entries = (
+            entries
+            .filter(entry_type='PAYMENT')
+            .annotate(
+                is_reversed=Exists(reversed_entries)
+            )
+            .filter(is_reversed=False)
+        )
 
-        gold_received = entries.filter(
-            method='GOLD',
-            direction='RECEIVED'
-        ).aggregate(total=Sum('gold_weight_grams'))['total'] or Decimal('0')
+        # آمار دریافتی و پرداختی پولی
+        money_received = (
+            payment_entries.filter(
+                method='MONEY',
+                direction='RECEIVED'
+            ).aggregate(total=Sum('amount_money'))['total']
+            or Decimal('0')
+        )
 
-        gold_paid = entries.filter(
-            method='GOLD',
-            direction='PAID'
-        ).aggregate(total=Sum('gold_weight_grams'))['total'] or Decimal('0')
+        money_paid = (
+            payment_entries.filter(
+                method='MONEY',
+                direction='PAID'
+            ).aggregate(total=Sum('amount_money'))['total']
+            or Decimal('0')
+        )
+
+        # آمار دریافتی و پرداختی طلا
+        gold_received = (
+            payment_entries.filter(
+                method='GOLD',
+                direction='RECEIVED'
+            ).aggregate(total=Sum('gold_weight_grams'))['total']
+            or Decimal('0')
+        )
+
+        gold_paid = (
+            payment_entries.filter(
+                method='GOLD',
+                direction='PAID'
+            ).aggregate(total=Sum('gold_weight_grams'))['total']
+            or Decimal('0')
+        )
+
+        # استخراج تمام عیارهای موجود در دفتر حساب
+        purities = entries.filter(
+            gold_weight_delta__gt=0
+        ).values_list('gold_purity', flat=True)
+
+        negative_purities = entries.filter(
+            gold_weight_delta__lt=0
+        ).values_list('gold_purity', flat=True)
+
+        all_purities = sorted(
+            set(
+                p for p in list(purities) + list(negative_purities)
+                if p is not None
+            )
+        )
 
         gold_by_purity = []
 
-        purities = (
-            entries.filter(method='GOLD')
-            .values_list('gold_purity', flat=True)
-            .distinct()
-        )
+        for purity in all_purities:
 
-        for purity in purities:
             purity_entries = entries.filter(
-                method='GOLD',
                 gold_purity=purity
             )
 
-            received = purity_entries.filter(
-                direction='RECEIVED'
-            ).aggregate(total=Sum('gold_weight_grams'))['total'] or Decimal('0')
+            balance = (
+                purity_entries.aggregate(
+                    total=Sum('gold_weight_delta')
+                )['total']
+                or Decimal('0')
+            )
 
-            paid = purity_entries.filter(
-                direction='PAID'
-            ).aggregate(total=Sum('gold_weight_grams'))['total'] or Decimal('0')
+            received = (
+                payment_entries.filter(
+                    method='GOLD',
+                    gold_purity=purity,
+                    direction='RECEIVED'
+                ).aggregate(total=Sum('gold_weight_grams'))['total']
+                or Decimal('0')
+            )
+
+            paid = (
+                payment_entries.filter(
+                    method='GOLD',
+                    gold_purity=purity,
+                    direction='PAID'
+                ).aggregate(total=Sum('gold_weight_grams'))['total']
+                or Decimal('0')
+            )
 
             gold_by_purity.append({
                 'purity': purity,
                 'received_grams': str(received),
                 'paid_grams': str(paid),
-                'net_received_grams': str(received - paid)
+                'net_received_grams': str(received - paid),
+                'balance_grams': str(balance)
             })
 
         return Response({
@@ -195,7 +271,8 @@ class PartyStatementView(APIView):
                 'money': {
                     'received': str(money_received),
                     'paid': str(money_paid),
-                    'net_received': str(money_received - money_paid)
+                    'net_received': str(money_received - money_paid),
+                    'balance': str(money_balance)
                 },
                 'gold': {
                     'received_grams': str(gold_received),
@@ -208,3 +285,54 @@ class PartyStatementView(APIView):
                 ).data
             }
         })
+
+class PaymentReverseView(APIView):
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, payment_id):
+
+        payment = get_object_or_404(
+            Payment,
+            id=payment_id,
+            shop_id=request.user.shop_id
+        )
+
+        serializer = PaymentReverseSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            reversal_entry = reverse_payment(
+                payment_id=payment.id,
+                user=request.user,
+                reason=serializer.validated_data['reason']
+            )
+
+        except Exception as exc:
+            from django.core.exceptions import ValidationError
+
+            if isinstance(exc, ValidationError):
+                message = (
+                    exc.messages
+                    if hasattr(exc, 'messages')
+                    else str(exc)
+                )
+
+                return Response({
+                    'error': {
+                        'code': 'PAYMENT_REVERSAL_FAILED',
+                        'message': message,
+                        'details': {}
+                    }
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            raise
+
+        return Response({
+            'data': {
+                'payment_id': payment.id,
+                'reversal_entry': LedgerEntrySerializer(
+                    reversal_entry
+                ).data
+            }
+        }, status=status.HTTP_200_OK)
