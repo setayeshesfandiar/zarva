@@ -1,6 +1,6 @@
 
-from django.contrib.auth import authenticate
-from django.contrib.auth import get_user_model
+from django.contrib.auth import authenticate, get_user_model
+from django.db import IntegrityError
 
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -11,7 +11,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.exceptions import TokenError
 
-from .serializers import LoginSerializer
+from .serializers import LoginSerializer, RegisterSerializer
 
 
 User = get_user_model()
@@ -42,6 +42,62 @@ def user_data(user):
         'role': user.role,
         'shop_id': user.shop_id,
     }
+
+
+class RegisterView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = RegisterSerializer(data=request.data)
+
+        if not serializer.is_valid():
+            return Response(
+                {
+                    'error': {
+                        'code': 'INVALID_INPUT',
+                        'message': 'اطلاعات ثبت‌نام معتبر نیست.',
+                        'details': serializer.errors
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        try:
+            user = serializer.save()
+
+        except IntegrityError:
+            username = serializer.validated_data['username']
+
+            if User.objects.filter(username=username).exists():
+                return Response(
+                    {
+                        'error': {
+                            'code': 'INVALID_INPUT',
+                            'message': 'اطلاعات ثبت‌نام معتبر نیست.',
+                            'details': {
+                                'username': [
+                                    'این نام کاربری قبلاً ثبت شده است.'
+                                ]
+                            }
+                        }
+                    },
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            raise
+
+        refresh = RefreshToken.for_user(user)
+
+        return Response(
+            {
+                'data': {
+                    'access': str(refresh.access_token),
+                    'refresh': str(refresh),
+                    'user': user_data(user)
+                }
+            },
+            status=status.HTTP_201_CREATED
+        )
 
 
 class LoginView(APIView):
