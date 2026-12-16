@@ -22,6 +22,8 @@ import {
   isValidWeight,
   normalizeNumber,
 } from "../utils/format";
+import { defaultCarat } from "../api/settings";
+import { formatLongDate } from "../utils/format";
 
 function SummaryRow(props: { label: string; value: string }) {
   return (
@@ -43,7 +45,7 @@ export default function NewPurchasePage() {
   const [supplierId, setSupplierId] = useState("");
   const [category, setCategory] = useState("");
   const [weight, setWeight] = useState("");
-  const [carat, setCarat] = useState("18");
+  const [carat, setCarat] = useState(defaultCarat());
   const [price, setPrice] = useState("");
   const [paid, setPaid] = useState("0");
 
@@ -59,12 +61,7 @@ export default function NewPurchasePage() {
       .finally(() => setLoading(false));
   }, []);
 
-  const today = new Date().toLocaleDateString("fa-IR", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
+  const today = formatLongDate();
 
   const total = useMemo(() => {
     const w = normalizeNumber(weight);
@@ -139,7 +136,7 @@ export default function NewPurchasePage() {
     setSupplierId("");
     setCategory("");
     setWeight("");
-    setCarat("18");
+    setCarat(defaultCarat());
     setPrice("");
     setPaid("0");
     setErrors({});

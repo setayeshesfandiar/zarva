@@ -24,6 +24,8 @@ import {
   isValidWeight,
   normalizeNumber,
 } from "../utils/format";
+import { defaultCarat, defaultWage } from "../api/settings";
+import { formatLongDate } from "../utils/format";
 
 function SummaryRow(props: { label: string; value: string }) {
   return (
@@ -47,8 +49,8 @@ export default function NewSalePage() {
   const [partyId, setPartyId] = useState("");
   const [itemId, setItemId] = useState("");
   const [weight, setWeight] = useState("");
-  const [carat, setCarat] = useState("18");
-  const [wage, setWage] = useState("7");
+  const [carat, setCarat] = useState(defaultCarat());
+  const [wage, setWage] = useState(defaultWage());
   const [received, setReceived] = useState("0");
 
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -67,12 +69,7 @@ export default function NewSalePage() {
       .finally(() => setLoading(false));
   }, []);
 
-  const today = new Date().toLocaleDateString("fa-IR", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
+  const today = formatLongDate();
 
   const preview = useMemo(() => {
     const w = normalizeNumber(weight);
@@ -158,8 +155,8 @@ export default function NewSalePage() {
     setPartyId("");
     setItemId("");
     setWeight("");
-    setCarat("18");
-    setWage("7");
+    setCarat(defaultCarat());
+    setWage(defaultWage());
     setReceived("0");
     setErrors({});
     setServerError("");
@@ -275,7 +272,7 @@ export default function NewSalePage() {
               <input
                 readOnly
                 value={price === "" ? "" : formatToman(price)}
-                className={inputClass + " bg-ivory"}
+                className="w-full h-11 px-3.5 rounded-xl border border-sand bg-ivory text-sm text-espresso outline-none"
               />
             </Field>
           </div>

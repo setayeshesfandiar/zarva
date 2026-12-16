@@ -87,3 +87,22 @@ export function toPersianDigits(s: string): string {
   }
   return out;
 }
+
+// خروجی مثل: شنبه ۲۴ آذر ۱۴۰۵ (با ترتیب ثابت و محافظت در برابر برعکس شدن)
+export function formatLongDate(d: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("fa-IR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).formatToParts(d);
+
+  function get(type: string): string {
+    const p = parts.find((x) => x.type === type);
+    return p ? p.value : "";
+  }
+
+  const text =
+    get("weekday") + " " + get("day") + " " + get("month") + " " + get("year");
+  return "\u2067" + text + "\u2069";
+}

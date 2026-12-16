@@ -1,4 +1,4 @@
-import { api } from "./client";
+import { api, ApiException } from "./client";
 import { USE_MOCK } from "./config";
 
 export type Category =
@@ -26,6 +26,7 @@ export interface InventoryItem {
   carat: number;
   created_at: string;
   status: ItemStatus;
+  purchase_invoice?: string; // شماره‌ی فاکتور خرید (اگر معلوم باشد)
 }
 
 // نسخه‌ی ساده برای انتخاب قطعه در صفحه‌ی فروش
@@ -41,7 +42,7 @@ const KEY = "mock_inventory";
 
 // داده‌ی نمونه‌ی Figma
 const SEED: InventoryItem[] = [
-  { id: 1, code: "ZR-0001", category: "NEW_GOLD", weight_grams: "3.500", carat: 18, created_at: "2026-11-14T09:40:00Z", status: "AVAILABLE" },
+  { id: 1, code: "ZR-0001", category: "NEW_GOLD", weight_grams: "3.500", carat: 18, created_at: "2026-11-14T09:40:00Z", status: "AVAILABLE", purchase_invoice: "PUR-001023" },
   { id: 2, code: "ZR-0002", category: "USED_GOLD", weight_grams: "8.100", carat: 18, created_at: "2026-11-13T09:40:00Z", status: "AVAILABLE" },
   { id: 3, code: "ZR-0003", category: "BROKEN_GOLD", weight_grams: "10.200", carat: 18, created_at: "2026-11-14T10:20:00Z", status: "AVAILABLE" },
   { id: 4, code: "ZR-0004", category: "COIN", weight_grams: "8.130", carat: 21, created_at: "2026-11-11T09:40:00Z", status: "SOLD" },
@@ -55,6 +56,14 @@ function read(): InventoryItem[] {
 
 function write(list: InventoryItem[]) {
   localStorage.setItem(KEY, JSON.stringify(list));
+}
+
+function notFound(): ApiException {
+  return new ApiException(404, {
+    code: "RESOURCE_NOT_FOUND",
+    message: "Not found",
+    details: {},
+  });
 }
 
 // فقط Mock: خرید جدید یک قطعه به موجودی اضافه می‌کند
@@ -79,6 +88,11 @@ export function mockMarkSold(id: number): void {
   write(read().map((i) => (i.id === id ? { ...i, status: "SOLD" as ItemStatus } : i)));
 }
 
+// شناسه‌ی مبهم QR (طبق نمونه‌ی API_CONTRACT: ZARVA-ITEM-000001)
+export function qrIdFor(item: InventoryItem): string {
+  return "ZARVA-ITEM-" + String(item.id).padStart(6, "0");
+}
+
 export async function listInventory(): Promise<InventoryItem[]> {
   if (!USE_MOCK) {
     // GET /products/ در قرارداد شناسه‌ی قطعه، تاریخ ثبت و وضعیت ندارد
@@ -86,6 +100,25 @@ export async function listInventory(): Promise<InventoryItem[]> {
     throw new Error("INVENTORY_LIST_NOT_READY");
   }
   return [...read()].sort((a, b) => a.id - b.id);
+}
+
+export async function getInventoryItem(id: number): Promise<InventoryItem> {
+  if (!USE_MOCK) throw new Error("INVENTORY_ITEM_NOT_READY");
+  const found = read().find((i) => i.id === id);
+  if (!found) throw notFound();
+  return found;
+}
+
+export async function findItemByQr(qrId: string): Promise<InventoryItem> {
+  if (!USE_MOCK) {
+    // GET /qr/{qr_code_id}/ در قرارداد هست، ولی پاسخش شناسه‌ی قطعه و تاریخ ثبت ندارد
+    throw new Error("QR_LOOKUP_NOT_READY");
+  }
+  const m = /^ZARVA-ITEM-([0-9]{6})$/.exec(qrId);
+  if (!m) throw notFound();
+  const found = read().find((i) => i.id === Number(m[1]));
+  if (!found) throw notFound();
+  return found;
 }
 
 interface ProductApi {

@@ -1,5 +1,5 @@
 import { api, ApiException } from "./client";
-import { USE_MOCK } from "./config";
+import { USE_MOCK_AUTH } from "./config";
 
 export interface User {
   id: number;
@@ -7,6 +7,22 @@ export interface User {
   full_name: string;
   role: string;
   shop_id: number;
+}
+
+export interface RegisterInput {
+  username: string;
+  password: string;
+  password_confirm: string;
+  full_name: string;
+  shop_name: string;
+  phone: string;
+  address: string;
+}
+
+interface Session {
+  access: string;
+  refresh: string;
+  user: User;
 }
 
 const MOCK_USER: User = {
@@ -17,10 +33,24 @@ const MOCK_USER: User = {
   shop_id: 1,
 };
 
-export async function login(username: string, password: string) {
-  let data: { access: string; refresh: string; user: User };
+function saveSession(s: Session) {
+  localStorage.setItem("access", s.access);
+  localStorage.setItem("refresh", s.refresh);
+  localStorage.setItem("user", JSON.stringify(s.user));
+}
 
-  if (USE_MOCK) {
+// توکن قدیمی یا منقضی نباید همراه درخواست ورود و ثبت‌نام برود
+function dropTokens() {
+  localStorage.removeItem("access");
+  localStorage.removeItem("refresh");
+  localStorage.removeItem("user");
+}
+
+export async function login(username: string, password: string) {
+  dropTokens();
+  let data: Session;
+
+  if (USE_MOCK_AUTH) {
     await new Promise((r) => setTimeout(r, 500));
     if (username !== "admin" || password !== "1234") {
       throw new ApiException(401, {
@@ -31,20 +61,46 @@ export async function login(username: string, password: string) {
     }
     data = { access: "mock-access", refresh: "mock-refresh", user: MOCK_USER };
   } else {
-    data = await api<{ access: string; refresh: string; user: User }>(
-      "/auth/login/",
-      { method: "POST", body: JSON.stringify({ username, password }) }
-    );
+    data = await api<Session>("/auth/login/", {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+    });
   }
 
-  localStorage.setItem("access", data.access);
-  localStorage.setItem("refresh", data.refresh);
-  localStorage.setItem("user", JSON.stringify(data.user));
+  saveSession(data);
+  return data.user;
+}
+
+export async function register(input: RegisterInput) {
+  dropTokens();
+  let data: Session;
+
+  if (USE_MOCK_AUTH) {
+    await new Promise((r) => setTimeout(r, 600));
+    data = {
+      access: "mock-access",
+      refresh: "mock-refresh",
+      user: {
+        id: 2,
+        username: input.username,
+        full_name: input.full_name,
+        role: "OWNER",
+        shop_id: 2,
+      },
+    };
+  } else {
+    data = await api<Session>("/auth/register/", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  saveSession(data);
   return data.user;
 }
 
 export async function getMe(): Promise<User> {
-  if (USE_MOCK) {
+  if (USE_MOCK_AUTH) {
     const saved = localStorage.getItem("user");
     if (!localStorage.getItem("access") || !saved) {
       throw new ApiException(401, {
@@ -60,7 +116,7 @@ export async function getMe(): Promise<User> {
 
 export async function logout() {
   try {
-    if (!USE_MOCK) {
+    if (!USE_MOCK_AUTH) {
       const refresh = localStorage.getItem("refresh");
       await api("/auth/logout/", {
         method: "POST",
@@ -68,8 +124,6 @@ export async function logout() {
       });
     }
   } finally {
-    localStorage.removeItem("access");
-    localStorage.removeItem("refresh");
-    localStorage.removeItem("user");
+    dropTokens();
   }
 }
