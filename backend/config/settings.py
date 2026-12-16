@@ -49,6 +49,11 @@ INSTALLED_APPS = [
     'apps.accounts.apps.AccountsConfig',
     'apps.shops',
     'corsheaders',
+    'apps.parties.apps.PartiesConfig',
+    'apps.inventory.apps.InventoryConfig',
+    'apps.goldrates.apps.GoldratesConfig',
+    'apps.invoices.apps.InvoicesConfig',
+    'apps.payments.apps.PaymentsConfig',
 ]
 AUTH_USER_MODEL = 'accounts.User'
 
@@ -165,4 +170,6 @@ SIMPLE_JWT = {
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
 ]

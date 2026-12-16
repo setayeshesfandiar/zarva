@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    RegisterView,
     LoginView,
     RefreshView,
     LogoutView,
@@ -13,4 +14,5 @@ urlpatterns = [
     path('refresh/', RefreshView.as_view(), name='refresh'),
     path('logout/', LogoutView.as_view(), name='logout'),
     path('me/', MeView.as_view(), name='me'),
+    path('register/', RegisterView.as_view(), name='register'),
 ]

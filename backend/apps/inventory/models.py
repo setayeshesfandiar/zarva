@@ -1,0 +1,165 @@
+import uuid
+
+from django.conf import settings
+from django.db import models
+from django.core.validators import MinValueValidator, MaxValueValidator
+
+
+class InventoryItem(models.Model):
+
+    class Category(models.TextChoices):
+        NEW_GOLD = 'NEW_GOLD', 'New Gold'
+        USED_GOLD = 'USED_GOLD', 'Used Gold'
+        BROKEN_GOLD = 'BROKEN_GOLD', 'Broken Gold'
+        BULLION = 'BULLION', 'Bullion'
+        OTHER = 'OTHER', 'Other'
+
+    class OwnershipType(models.TextChoices):
+        SHOP_OWNED = 'SHOP_OWNED', 'Shop Owned'
+        CONSIGNED = 'CONSIGNED', 'Consigned'
+
+    shop = models.ForeignKey(
+        'shops.Shop',
+        on_delete=models.PROTECT,
+        related_name='inventory_items'
+    )
+
+    name = models.CharField(max_length=150)
+
+    category = models.CharField(
+        max_length=30,
+        choices=Category.choices,
+        default=Category.NEW_GOLD
+    )
+
+    purity = models.PositiveSmallIntegerField(
+        validators=[
+            MinValueValidator(1),
+            MaxValueValidator(1000)
+        ]
+    )
+
+    weight_grams = models.DecimalField(
+        max_digits=12,
+        decimal_places=3,
+        validators=[MinValueValidator(0)]
+    )
+
+    # مشخصات تعداد در هر رکورد؛ موجودی واقعی از گردش‌ها محاسبه می‌شود.
+    quantity = models.PositiveIntegerField(default=1)
+
+    ownership_type = models.CharField(
+        max_length=20,
+        choices=OwnershipType.choices,
+        default=OwnershipType.SHOP_OWNED
+    )
+
+    owner_party = models.ForeignKey(
+        'parties.Party',
+        on_delete=models.PROTECT,
+        related_name='consigned_items',
+        null=True,
+        blank=True
+    )
+
+    description = models.TextField(blank=True, default='')
+
+    qr_code_id = models.CharField(
+        max_length=60,
+        unique=True,
+        null=True,
+        blank=True
+    )
+
+    is_active = models.BooleanField(default=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['shop', 'category']),
+            models.Index(fields=['shop', 'is_active']),
+            models.Index(fields=['shop', 'ownership_type']),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class InventoryMovement(models.Model):
+
+    class MovementType(models.TextChoices):
+        OPENING_BALANCE = 'OPENING_BALANCE', 'Opening Balance'
+        PURCHASE = 'PURCHASE', 'Purchase'
+        SALE = 'SALE', 'Sale'
+        RETURN = 'RETURN', 'Return'
+        EXCHANGE = 'EXCHANGE', 'Exchange'
+        ADJUSTMENT = 'ADJUSTMENT', 'Adjustment'
+        REVERSAL = 'REVERSAL', 'Reversal'
+
+    shop = models.ForeignKey(
+        'shops.Shop',
+        on_delete=models.PROTECT,
+        related_name='inventory_movements'
+    )
+
+    product = models.ForeignKey(
+        InventoryItem,
+        on_delete=models.PROTECT,
+        related_name='movements'
+    )
+
+    movement_type = models.CharField(
+        max_length=30,
+        choices=MovementType.choices
+    )
+
+    # مقادیر مثبت ورود و مقادیر منفی خروج هستند.
+    quantity_change = models.IntegerField()
+
+    weight_change_grams = models.DecimalField(
+        max_digits=14,
+        decimal_places=3
+    )
+
+    reason = models.TextField(blank=True, default='')
+
+    party = models.ForeignKey(
+        'parties.Party',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='inventory_movements'
+    )
+
+    source_type = models.CharField(
+        max_length=30,
+        blank=True,
+        default=''
+    )
+
+    source_id = models.PositiveBigIntegerField(
+        null=True,
+        blank=True
+    )
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='inventory_movements'
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['shop', 'created_at']),
+            models.Index(fields=['shop', 'movement_type']),
+            models.Index(fields=['product', 'created_at']),
+        ]
+
+    def __str__(self):
+        return f'{self.product.name} - {self.movement_type}'
