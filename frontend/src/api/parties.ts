@@ -49,3 +49,22 @@ export async function getParty(id: number): Promise<Party> {
   }
   return api<Party>("/parties/" + id + "/");
 }
+
+export async function createParty(input: {
+  full_name: string;
+  phone?: string;
+  roles: string[];
+}): Promise<Party> {
+  if (USE_MOCK) {
+    return {
+      id: Date.now(),
+      full_name: input.full_name,
+      phone: input.phone,
+      roles: input.roles,
+    };
+  }
+  return api<Party>("/parties/", {
+    method: "POST",
+    body: JSON.stringify({ ...input, phone: input.phone || undefined }),
+  });
+}
