@@ -1,10 +1,9 @@
 import { api, ApiException } from "./client";
-import { USE_MOCK } from "./config";
+import { USE_MOCK_PARTIES as USE_MOCK} from "./config";
 
 export interface Party {
   id: number;
   full_name: string;
-  // نام فیلد (phone یا mobile) هنوز بین Contract و Examples یکی نشده
   phone?: string;
   roles?: string[];
 }
