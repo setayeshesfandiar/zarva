@@ -111,9 +111,9 @@ export default function PaymentsPage() {
     }
   }
 
-  function methodLabel(m: Method): string {
+  function methodLabel(m?: Method): string {
     const found = METHODS.find((x) => x.value === m);
-    return found ? found.label : m;
+    return found ? found.label : "-";
   }
 
   return (

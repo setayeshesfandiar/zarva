@@ -1,5 +1,5 @@
 import { api } from "./client";
-import { USE_MOCK } from "./config";
+import { USE_MOCK_PAMENTS as USE_MOCK } from "./config";
 
 export type Direction = "RECEIVED" | "PAID";
 export type Method = "CASH" | "CARD" | "BANK_TRANSFER";
@@ -17,7 +17,7 @@ export interface Payment {
   party_id: number;
   party_name: string;
   amount_toman: string;
-  method: Method;
+  method?: Method;
   created_at: string;
 }
 
@@ -56,11 +56,36 @@ function seed(): Payment[] {
   ];
 }
 
+interface PaymentApi {
+  id: number;
+  party: number;
+  party_name: string;
+  direction: Direction;
+  method: "MONEY" | "GOLD";
+  amount_money: string | null;
+  created_at: string;
+}
+
+function fromApi(p: PaymentApi): Payment {
+  return {
+    id: p.id,
+    number: "P-" + p.id,
+    direction: p.direction,
+    party_id: p.party,
+    party_name: p.party_name,
+    amount_toman: p.amount_money ?? "0",
+    created_at: p.created_at,
+  };
+}
+
 export async function listTodayPayments(): Promise<Payment[]> {
   if (!USE_MOCK) {
-    // پاسخ GET /payments/ در قرارداد نام شخص و ساعت ندارد و فیلتر تاریخ هم ندارد
-    // بعد از نهایی شدن قالب فهرست، اینجا وصل می‌شود
-    throw new Error("PAYMENT_LIST_NOT_READY");
+    const list = await api<PaymentApi[]>("/payments/?page_size=100");
+    return list
+      .filter((p) => p.method === "MONEY")
+      .map(fromApi)
+      .filter((p) => isToday(p.created_at))
+      .sort((a, b) => b.id - a.id);
   }
   return [...seed(), ...readStored()]
     .filter((p) => isToday(p.created_at))
@@ -96,11 +121,10 @@ export async function createPayment(input: PaymentInput): Promise<void> {
     headers: { "Idempotency-Key": input.idempotencyKey },
     body: JSON.stringify({
       party_id: input.partyId,
-      payment_type: "MONEY",
       direction: input.direction,
-      amount_toman: input.amount,
-      payment_method: input.method,
-      payment_date: new Date().toISOString().slice(0, 10),
+      method: "MONEY",
+      amount_money: input.amount,
+      idempotency_key: input.idempotencyKey,
     }),
   });
 }

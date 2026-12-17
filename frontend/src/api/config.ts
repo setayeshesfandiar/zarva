@@ -5,3 +5,4 @@ export const USE_MOCK_AUTH = false ;
 export const USE_MOCK_GOLD = false;
 export const USE_MOCK_INVOICES = false;
 export const USE_MOCK_PARTIES = false;
+export const USE_MOCK_PAMENTS = false;
