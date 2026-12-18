@@ -301,7 +301,7 @@ class PartyStatementView(APIView):
             or Decimal('0')
         )
 
-        # آمار دریافتی و پرداختی طلا
+        # مانده طلا فقط در gold_by_purity گزارش می‌شود؛ عیارها قابل جمع نیستند.
         gold_received = (
             payment_entries.filter(
                 method='GOLD',
@@ -380,7 +380,12 @@ class PartyStatementView(APIView):
                 'received_grams': str(received),
                 'paid_grams': str(paid),
                 'net_received_grams': str(received - paid),
-                'balance_grams': str(balance)
+                'balance_grams': str(balance),
+                'balance_direction': (
+                    'PARTY_OWES_SHOP' if balance > 0
+                    else 'SHOP_OWES_PARTY' if balance < 0
+                    else 'SETTLED'
+                )
             })
 
         return Response({
