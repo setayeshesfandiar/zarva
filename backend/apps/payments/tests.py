@@ -861,7 +861,7 @@ class PartyStatementAPITests(TestCase):
 
         self.assertEqual(
             set(data["gold"].keys()),
-            {"received_grams", "paid_grams", "by_purity"},
+            {"by_purity"},
         )
 
         self.assertIsInstance(data["entries"], list)
@@ -930,16 +930,6 @@ class PartyStatementAPITests(TestCase):
 
         gold = response.data["data"]["gold"]
 
-        self.assertEqual(
-            gold["received_grams"],
-            "1.000",
-        )
-
-        self.assertEqual(
-            gold["paid_grams"],
-            "0",
-        )
-
         self.assertEqual(len(gold["by_purity"]), 1)
 
         purity_data = gold["by_purity"][0]
@@ -964,6 +954,10 @@ class PartyStatementAPITests(TestCase):
         self.assertEqual(
             purity_data["balance_grams"],
             "2.000",
+        )
+        self.assertEqual(
+            purity_data["balance_direction"],
+            "PARTY_OWES_SHOP",
         )
 
     def test_reversed_payment_is_excluded_from_payment_statistics(self):
