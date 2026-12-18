@@ -7,7 +7,7 @@ import { listTodayPayments, type Payment } from "../api/payments";
 import { listInventory, type InventoryItem } from "../api/inventory";
 import {
   closeDay,
-  listTodayClosings,
+  getTodayClosingStatus,
   reopenDay,
   type ClosingSnapshot,
   type DailyClosing,
@@ -106,6 +106,7 @@ export default function DailyClosingPage() {
   const [payments, setPayments] = useState<Payment[] | null>(null);
   const [items, setItems] = useState<InventoryItem[] | null>(null);
   const [closings, setClosings] = useState<DailyClosing[] | undefined>(undefined);
+  const [serverPreview, setServerPreview] = useState<ClosingSnapshot | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [serverError, setServerError] = useState("");
@@ -117,16 +118,23 @@ export default function DailyClosingPage() {
   const [reopening, setReopening] = useState(false);
 
   useEffect(() => {
-    listInvoices().then(setInvoices).catch(() => setLoadFailed(true));
-    listTodayPayments().then(setPayments).catch(() => setLoadFailed(true));
-    listInventory().then(setItems).catch(() => setLoadFailed(true));
-    listTodayClosings().then(setClosings).catch(() => setLoadFailed(true));
+    if (USE_MOCK) {
+      listInvoices().then(setInvoices).catch(() => setLoadFailed(true));
+      listTodayPayments().then(setPayments).catch(() => setLoadFailed(true));
+      listInventory().then(setItems).catch(() => setLoadFailed(true));
+    }
+    getTodayClosingStatus()
+      .then(({ closing, preview }) => {
+        setClosings(closing ? [closing] : []);
+        setServerPreview(preview);
+      })
+      .catch(() => setLoadFailed(true));
   }, []);
 
   const today = formatLongDate();
 
-  let live: ClosingSnapshot | null = null;
-  if (invoices && payments && items) {
+  let live: ClosingSnapshot | null = serverPreview;
+  if (USE_MOCK && invoices && payments && items) {
     live = buildSnapshot(invoices, payments);
   }
 
@@ -152,7 +160,9 @@ export default function DailyClosingPage() {
     setSaving(true);
     try {
       await closeDay(live, keyRef.current);
-      setClosings(await listTodayClosings());
+      const status = await getTodayClosingStatus();
+      setClosings(status.closing ? [status.closing] : []);
+      setServerPreview(status.preview);
       // بستن بعدی (بعد از بازگشایی) باید کلید تازه داشته باشد
       keyRef.current = crypto.randomUUID();
     } catch (err) {
@@ -179,7 +189,9 @@ export default function DailyClosingPage() {
     setReopening(true);
     try {
       await reopenDay(reason);
-      setClosings(await listTodayClosings());
+      const status = await getTodayClosingStatus();
+      setClosings(status.closing ? [status.closing] : []);
+      setServerPreview(status.preview);
       setReopenOpen(false);
       setSelectedReason("");
       setNote("");
