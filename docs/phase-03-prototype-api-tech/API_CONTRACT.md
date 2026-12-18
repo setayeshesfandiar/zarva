@@ -867,7 +867,7 @@ The item-level `wage_percent` is optional. If supplied, it applies to that invoi
 ### 7.3 Profit
 
 ```text
-Profit Amount = Base Amount × Shop Default Profit Percent / 100
+Profit Amount = (Base Amount + Wage Amount) × Shop Default Profit Percent / 100
 ```
 
 The profit percentage is read from the shop settings and cannot be overridden by the client.
