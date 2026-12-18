@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Sum
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -116,14 +117,21 @@ class ReportsView(APIView):
         if not shop_id:
             return error('SHOP_REQUIRED', 'کاربر به فروشگاه متصل نیست.', 403)
         today = timezone.localdate()
-        date_from = request.query_params.get('date_from', today.replace(day=1).isoformat())
-        date_to = request.query_params.get('date_to', today.isoformat())
+        raw_from = request.query_params.get('date_from', today.replace(day=1).isoformat())
+        raw_to = request.query_params.get('date_to', today.isoformat())
+        date_from = parse_date(raw_from)
+        date_to = parse_date(raw_to)
+        if date_from is None or date_to is None or date_from > date_to:
+            return error('INVALID_DATE_RANGE', 'بازه تاریخ معتبر نیست.', 400, {
+                'date_from': ['فرمت صحیح YYYY-MM-DD است.'],
+                'date_to': ['فرمت صحیح YYYY-MM-DD است.'],
+            })
         sales = Invoice.objects.filter(shop_id=shop_id, status='FINALIZED', invoice_type='SALE', invoice_date__range=[date_from, date_to])
         purchases = Invoice.objects.filter(shop_id=shop_id, status='FINALIZED', invoice_type='PURCHASE', invoice_date__range=[date_from, date_to])
         payments = Payment.objects.filter(shop_id=shop_id, created_at__date__range=[date_from, date_to])
         inventory = InventoryItem.objects.filter(shop_id=shop_id, is_active=True)
         return Response({'data': {
-            'period': {'date_from': date_from, 'date_to': date_to},
+            'period': {'date_from': date_from.isoformat(), 'date_to': date_to.isoformat()},
             'sales': {'count': sales.count(), 'total': str(sales.aggregate(v=Sum('total_amount'))['v'] or Decimal('0'))},
             'purchases': {'count': purchases.count(), 'total': str(purchases.aggregate(v=Sum('total_amount'))['v'] or Decimal('0'))},
             'payments': {'count': payments.count(), 'money_received': str(payments.filter(method='MONEY', direction='RECEIVED').aggregate(v=Sum('amount_money'))['v'] or Decimal('0')), 'money_paid': str(payments.filter(method='MONEY', direction='PAID').aggregate(v=Sum('amount_money'))['v'] or Decimal('0'))},
