@@ -12,6 +12,8 @@ class InventoryItem(models.Model):
         USED_GOLD = 'USED_GOLD', 'Used Gold'
         BROKEN_GOLD = 'BROKEN_GOLD', 'Broken Gold'
         BULLION = 'BULLION', 'Bullion'
+        MELTED_GOLD = 'MELTED_GOLD', 'Melted Gold'
+        COIN = 'COIN', 'Coin'
         OTHER = 'OTHER', 'Other'
 
     class OwnershipType(models.TextChoices):
@@ -25,6 +27,14 @@ class InventoryItem(models.Model):
     )
 
     name = models.CharField(max_length=150)
+
+    product_code = models.CharField(
+        max_length=20,
+        unique=True,
+        null=True,
+        blank=True,
+        editable=False,
+    )
 
     category = models.CharField(
         max_length=30,
@@ -83,6 +93,13 @@ class InventoryItem(models.Model):
             models.Index(fields=['shop', 'is_active']),
             models.Index(fields=['shop', 'ownership_type']),
         ]
+
+    def save(self, *args, **kwargs):
+        is_new = self.pk is None
+        super().save(*args, **kwargs)
+        if is_new and not self.product_code:
+            self.product_code = f'ZR-{self.pk:04d}'
+            super().save(update_fields=['product_code'])
 
     def __str__(self):
         return self.name
