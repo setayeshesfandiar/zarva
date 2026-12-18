@@ -6,3 +6,4 @@ export const USE_MOCK_GOLD = false;
 export const USE_MOCK_INVOICES = false;
 export const USE_MOCK_PARTIES = false;
 export const USE_MOCK_PAMENTS = false;
+export const USE_MOCK_ACCOUNT = false;
