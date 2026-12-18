@@ -1,5 +1,6 @@
 
 from django.db import transaction
+from django.utils import timezone
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 
@@ -9,6 +10,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.pagination import PageNumberPagination
 
+from apps.goldrates.models import GoldRate
+
 from .models import Invoice
 from .serializers import (
     InvoiceCreateSerializer,
@@ -17,6 +20,7 @@ from .serializers import (
 from .services import (
     finalize_invoice,
     reverse_invoice,
+    calculate_line,
 )
 
 
@@ -51,6 +55,111 @@ class InvoicePagination(PageNumberPagination):
     page_size = 20
     page_size_query_param = 'page_size'
     max_page_size = 100
+
+
+
+
+class InvoicePreviewView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = InvoiceCreateSerializer(
+            data=request.data,
+            context={'request': request},
+        )
+        if not serializer.is_valid():
+            return error_response(
+                'INVALID_INPUT',
+                'اطلاعات پیش‌نمایش فاکتور معتبر نیست.',
+                status.HTTP_400_BAD_REQUEST,
+                serializer.errors,
+            )
+
+        shop = request.user.shop
+        gold_rate = GoldRate.objects.filter(
+            shop_id=request.user.shop_id,
+            effective_at__lte=timezone.now(),
+        ).order_by('-effective_at', '-id').first()
+        if gold_rate is None:
+            return error_response(
+                'GOLD_RATE_NOT_FOUND',
+                'ابتدا نرخ طلا را برای فروشگاه ثبت کنید.',
+                status.HTTP_400_BAD_REQUEST,
+            )
+
+        invoice_type = serializer.validated_data['invoice_type']
+        result_items = []
+        totals = {
+            'subtotal': Decimal('0.00'),
+            'wage_total': Decimal('0.00'),
+            'profit_total': Decimal('0.00'),
+            'tax_total': Decimal('0.00'),
+            'total_amount': Decimal('0.00'),
+        }
+
+        for item in serializer.validated_data['items']:
+            purity = item.get('_purity', item.get('purity'))
+            if invoice_type == Invoice.InvoiceType.SALE:
+                wage_percent = shop.default_wage_percent
+                profit_percent = shop.default_profit_percent
+                tax_percent = shop.default_tax_percent
+            else:
+                wage_percent = profit_percent = tax_percent = Decimal('0')
+
+            amounts = calculate_line(
+                invoice_type=invoice_type,
+                weight_grams=item['weight_grams'],
+                purity=purity,
+                rate_per_gram=gold_rate.rate_per_gram,
+                rate_karat=gold_rate.karat,
+                wage_percent=wage_percent,
+                profit_percent=profit_percent,
+                tax_percent=tax_percent,
+            )
+            for key, value in (
+                ('subtotal', 'base_amount'),
+                ('wage_total', 'wage_amount'),
+                ('profit_total', 'profit_amount'),
+                ('tax_total', 'tax_amount'),
+                ('total_amount', 'total_amount'),
+            ):
+                totals[key] += amounts[value]
+
+            result_items.append({
+                'product_id': item.get('product_id'),
+                'item_name': (
+                    item['_product'].name
+                    if item.get('_product') else item.get('item_name')
+                ),
+                'quantity': item['quantity'],
+                'weight_grams': str(item['weight_grams']),
+                'purity': purity,
+                'rate_per_gram': str(gold_rate.rate_per_gram),
+                'wage_percent': str(wage_percent),
+                'profit_percent': str(profit_percent),
+                'tax_percent': str(tax_percent),
+                **{key: str(value) for key, value in amounts.items()},
+            })
+
+        return Response({
+            'data': {
+                'invoice_type': invoice_type,
+                'gold_rate': {
+                    'id': gold_rate.id,
+                    'rate_per_gram': str(gold_rate.rate_per_gram),
+                    'karat': gold_rate.karat,
+                    'effective_at': gold_rate.effective_at,
+                },
+                'pricing': {
+                    'default_karat': shop.default_karat,
+                    'wage_percent': str(shop.default_wage_percent),
+                    'profit_percent': str(shop.default_profit_percent),
+                    'tax_percent': str(shop.default_tax_percent),
+                },
+                'items': result_items,
+                'totals': {key: str(value) for key, value in totals.items()},
+            }
+        })
 
 
 class InvoiceListCreateView(APIView):
