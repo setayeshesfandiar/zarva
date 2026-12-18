@@ -1033,4 +1033,4 @@ class InvoicePreviewAPITests(InvoiceTestBase):
         )
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn('wage_percent', response.data['error']['details']['items']['0'])
+        self.assertIn('wage_percent', response.data['error']['details']['items'][0])
