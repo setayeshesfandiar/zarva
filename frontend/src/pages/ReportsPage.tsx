@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import Decimal from "decimal.js";
+import { api } from "../api/client";
 import { listInvoices, type Invoice } from "../api/invoices";
 import { listClosedDates } from "../api/closing";
 import { messageFor } from "../api/errors";
@@ -68,11 +69,19 @@ interface DayRow {
   gold: Decimal;
 }
 
+interface ReportApi {
+  sales: { count: number; total: string };
+  purchases: { count: number; total: string };
+  payments: { money_received: string; money_paid: string };
+  inventory_movements: { weight_delta_grams: string };
+}
+
 export default function ReportsPage() {
   const [invoices, setInvoices] = useState<Invoice[] | null>(null);
   const [closedDates, setClosedDates] = useState<string[] | null>(null);
   const [error, setError] = useState("");
   const [range, setRange] = useState<RangeKey>("WEEK");
+  const [summary, setSummary] = useState<ReportApi | null>(null);
 
   useEffect(() => {
     listInvoices()
@@ -82,6 +91,15 @@ export default function ReportsPage() {
       .then(setClosedDates)
       .catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    const dateFrom = dayKey(rangeStart(range));
+    const dateTo = dayKey(new Date());
+    setSummary(null);
+    api<ReportApi>(`/reports/?date_from=${dateFrom}&date_to=${dateTo}`)
+      .then(setSummary)
+      .catch((e) => setError(messageFor(e)));
+  }, [range]);
 
   // فقط خرید و فروش وارد گزارش می‌شوند
   const trades = (invoices ? invoices : []).filter(
@@ -194,25 +212,25 @@ export default function ReportsPage() {
       <section className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
         <Stat
           label="جمع فروش"
-          value={invoices ? formatToman(salesSum.toString()) : "—"}
-          note={invoices ? salesCount.toLocaleString("fa-IR") + " معامله" : "—"}
+          value={summary ? formatToman(summary.sales.total) : "—"}
+          note={summary ? summary.sales.count.toLocaleString("fa-IR") + " معامله" : "—"}
         />
         <Stat
           label="جمع خرید"
-          value={invoices ? formatToman(buysSum.toString()) : "—"}
-          note={invoices ? buysCount.toLocaleString("fa-IR") + " معامله" : "—"}
+          value={summary ? formatToman(summary.purchases.total) : "—"}
+          note={summary ? summary.purchases.count.toLocaleString("fa-IR") + " معامله" : "—"}
         />
         <Stat
           dark
           label="گردش ریالی"
-          value={invoices ? formatToman(salesSum.minus(buysSum).toString()) : "—"}
+          value={summary ? formatToman(new Decimal(summary.payments.money_received).minus(summary.payments.money_paid).toString()) : "—"}
           note="دریافت منهای پرداخت"
         />
         <Stat
           dark
           label="گردش طلایی"
-          value={invoices ? gramText(goldIn.minus(goldOut)) : "—"}
-          note="ورودی منهای خروجی"
+          value={summary ? gramText(new Decimal(summary.inventory_movements.weight_delta_grams)) : "—"}
+          note="ورودی منهای خروجی موجودی"
         />
       </section>
 
