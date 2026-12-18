@@ -4,9 +4,12 @@ import { QRCodeSVG } from "qrcode.react";
 import { ApiException } from "../api/client";
 import {
   CATEGORY_LABEL,
+  MOVEMENT_LABEL,
   getInventoryItem,
+  listItemEvents,
   qrIdFor,
   type InventoryItem,
+  type ItemEvent,
 } from "../api/inventory";
 import { listInvoices, type Invoice } from "../api/invoices";
 import { messageFor } from "../api/errors";
@@ -70,6 +73,7 @@ export default function PassportPage() {
 
   const [item, setItem] = useState<InventoryItem | null>(null);
   const [invoices, setInvoices] = useState<Invoice[] | null>(null);
+  const [moves, setMoves] = useState<ItemEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [printError, setPrintError] = useState("");
@@ -88,6 +92,8 @@ export default function PassportPage() {
     listInvoices()
       .then(setInvoices)
       .catch(() => undefined);
+
+      listItemEvents(Number(id)).then(setMoves).catch(() => undefined);
   }, [id]);
 
   if (loading) return <p className="p-8">در حال بارگذاری...</p>;
@@ -125,6 +131,17 @@ export default function PassportPage() {
   if (sale) {
     events.push({ text: "فروش با فاکتور " + sale.invoice_number, date: sale.created_at });
   }
+
+  const shownEvents =
+  moves.length > 0
+    ? moves.map((m) => ({
+        text:
+          (MOVEMENT_LABEL[m.type] ?? m.type) +
+          (m.type === "ADJUSTMENT" && m.reason ? " · " + m.reason : ""),
+        date: m.created_at,
+      }))
+    : events;
+
   function handlePrint() {
     setPrintError("");
     if (!item || !qrRef.current) return;
@@ -190,7 +207,7 @@ export default function PassportPage() {
 
           <Card compact className="flex flex-col gap-3.5">
             <h2 className="text-lg font-bold">سوابق مرتبط</h2>
-            {events.map((ev, idx) => (
+            {shownEvents.map((ev, idx) => (
               <div key={idx} className="flex gap-3 items-start">
                 <div className="w-2.5 h-2.5 rounded-full bg-gold mt-1.5 shrink-0" />
                 <div>

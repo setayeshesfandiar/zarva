@@ -73,7 +73,8 @@ export async function createPurchase(input: PurchaseInput): Promise<PurchaseResu
     localStorage.setItem("mock_sales", JSON.stringify(list));
     return result;
   }
-
+    // عیار محصول و ردیف فاکتور در API هزارمی است (۱۸ عیار = ۷۵۰)
+    const purity = Math.round((input.carat * 1000) / 24);
     const p = progress.get(input.idempotencyKey) ?? {};
       progress.set(input.idempotencyKey, p);
 
@@ -83,7 +84,7 @@ export async function createPurchase(input: PurchaseInput): Promise<PurchaseResu
           body: JSON.stringify({
             name: input.categoryLabel,
             category: input.category,
-            purity: input.carat,
+            purity: purity,
             weight_grams: input.weight,
             quantity: 1,
             ownership_type: "SHOP_OWNED",
@@ -103,7 +104,7 @@ export async function createPurchase(input: PurchaseInput): Promise<PurchaseResu
                 product_id: p.productId,
                 quantity: 1,
                 weight_grams: input.weight,
-                purity: input.carat,
+                purity: purity,
               },
             ],
           }),

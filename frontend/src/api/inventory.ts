@@ -116,8 +116,10 @@ export async function getInventoryItem(id: number): Promise<InventoryItem> {
 
 export async function findItemByQr(qrId: string): Promise<InventoryItem> {
   if (!USE_MOCK) {
-    // GET /qr/{qr_code_id}/ در قرارداد هست، ولی پاسخش شناسه‌ی قطعه و تاریخ ثبت ندارد
-    throw new Error("QR_LOOKUP_NOT_READY");
+    // موقت: شناسه QR از شناسه محصول ساخته می‌شود و دسترسی را بک‌اند کنترل می‌کند
+    const m = /^ZARVA-ITEM-([0-9]{6})$/.exec(qrId);
+    if (!m) throw notFound();
+    return getInventoryItem(Number(m[1]));
   }
   const m = /^ZARVA-ITEM-([0-9]{6})$/.exec(qrId);
   if (!m) throw notFound();
@@ -143,7 +145,7 @@ function fromProduct(p: ProductApi): InventoryItem {
     code: "#" + p.id,
     category: p.category,
     weight_grams: p.weight_grams,
-    carat: p.purity,
+    carat: Math.round((p.purity * 24) / 1000),
     created_at: p.created_at,
     status: p.available_quantity > 0 ? "AVAILABLE" : "SOLD",
   };
@@ -163,12 +165,51 @@ export async function listAvailableItems(): Promise<StockItem[]> {
   }
   const list = await api<ProductApi[]>("/products/?page_size=100");
   return list
-    .filter((p) => p.available_quantity > 0)
-    .map((p) => ({
+    .filter((p: ProductApi) => p.available_quantity > 0)
+    .map((p: ProductApi) => ({
       id: p.id,
       code: "#" + p.id,
       name: p.name,
       weight_grams: p.weight_grams,
-      carat: p.purity,
+      carat: Math.round((p.purity * 24) / 1000),
     }));
+}
+
+export const MOVEMENT_LABEL: Record<string, string> = {
+  OPENING_BALANCE: "ثبت قطعه در موجودی",
+  PURCHASE: "خرید",
+  SALE: "فروش",
+  RETURN: "مرجوعی",
+  EXCHANGE: "تعویض",
+  ADJUSTMENT: "اصلاح موجودی",
+  REVERSAL: "ابطال فاکتور",
+};
+
+export interface ItemEvent {
+  id: number;
+  type: string;
+  reason: string;
+  created_at: string;
+}
+
+interface MovementApi {
+  id: number;
+  movement_type: string;
+  reason: string;
+  created_at: string;
+}
+
+export async function listItemEvents(productId: number): Promise<ItemEvent[]> {
+  if (USE_MOCK) return [];
+  const list = await api<MovementApi[]>(
+    "/inventory/movements/?product_id=" + productId + "&page_size=100"
+  );
+  return list
+    .map((m) => ({
+      id: m.id,
+      type: m.movement_type,
+      reason: m.reason,
+      created_at: m.created_at,
+    }))
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
