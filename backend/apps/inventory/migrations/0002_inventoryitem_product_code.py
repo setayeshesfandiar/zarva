@@ -1,0 +1,14 @@
+from django.db import migrations, models
+
+
+class Migration(migrations.Migration):
+    dependencies = [
+        ('inventory', '0001_initial'),
+    ]
+    operations = [
+        migrations.AddField(
+            model_name='inventoryitem',
+            name='product_code',
+            field=models.CharField(blank=True, editable=False, max_length=20, null=True, unique=True),
+        ),
+    ]
