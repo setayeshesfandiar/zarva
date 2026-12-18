@@ -21,6 +21,12 @@ def error(code, message, status_code=400, details=None):
     return Response({'error': {'code': code, 'message': message, 'details': details or {}}}, status=status_code)
 
 
+def owner_required(request):
+    if request.user.role != 'OWNER':
+        return error('OWNER_REQUIRED', 'فقط مالک فروشگاه اجازه انجام این عملیات را دارد.', 403)
+    return None
+
+
 def daily_summary(shop_id, day):
     invoices = Invoice.objects.filter(shop_id=shop_id, invoice_date=day, status='FINALIZED')
     payments = Payment.objects.filter(shop_id=shop_id, created_at__date=day)
@@ -68,6 +74,9 @@ class DailyClosingView(APIView):
 
     @transaction.atomic
     def post(self, request):
+        denied = owner_required(request)
+        if denied:
+            return denied
         shop_id = request.user.shop_id
         if not shop_id:
             return error('SHOP_REQUIRED', 'کاربر به فروشگاه متصل نیست.', 403)
@@ -99,6 +108,9 @@ class DailyReopenView(APIView):
 
     @transaction.atomic
     def post(self, request):
+        denied = owner_required(request)
+        if denied:
+            return denied
         if not request.user.shop_id:
             return error('SHOP_REQUIRED', 'کاربر به فروشگاه متصل نیست.', 403)
         day = timezone.localdate()
