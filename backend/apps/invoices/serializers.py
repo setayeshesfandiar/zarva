@@ -445,6 +445,10 @@ class InvoiceCreateSerializer(serializers.Serializer):
 
 class InvoiceItemOutputSerializer(serializers.ModelSerializer):
     product_name = serializers.SerializerMethodField()
+    purchase_price_per_gram = serializers.SerializerMethodField()
+
+    def get_purchase_price_per_gram(self, obj):
+        return obj.calculation_snapshot.get('purchase_price_per_gram')
 
     def get_product_name(self, obj):
         if obj.product_id:
@@ -468,6 +472,7 @@ class InvoiceItemOutputSerializer(serializers.ModelSerializer):
             'weight_grams',
             'purity',
             'rate_per_gram',
+            'purchase_price_per_gram',
             'base_amount',
             'wage_percent',
             'wage_amount',
