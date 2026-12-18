@@ -20,6 +20,8 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "BROKEN_GOLD", label: "شکسته" },
   { key: "MELTED_GOLD", label: "آب‌شده" },
   { key: "COIN", label: "سکه" },
+  { key: "BULLION", label: "شمش" },
+  { key: "OTHER", label: "سایر" },
 ];
 
 function StatusBadge({ status }: { status: ItemStatus }) {

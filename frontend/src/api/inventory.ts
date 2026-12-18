@@ -1,12 +1,14 @@
 import { api, ApiException } from "./client";
-import { USE_MOCK } from "./config";
+import {USE_MOCK_INVENTORY as USE_MOCK } from "./config";
 
 export type Category =
   | "NEW_GOLD"
   | "USED_GOLD"
   | "BROKEN_GOLD"
   | "MELTED_GOLD"
-  | "COIN";
+  | "COIN"
+  | "BULLION"
+  | "OTHER";
 
 export type ItemStatus = "AVAILABLE" | "SOLD" | "RETURNED";
 
@@ -16,6 +18,8 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   BROKEN_GOLD: "شکسته",
   MELTED_GOLD: "آب‌شده",
   COIN: "سکه",
+  BULLION: "شمش",
+  OTHER:"سایر" ,
 };
 
 export interface InventoryItem {
@@ -95,15 +99,16 @@ export function qrIdFor(item: InventoryItem): string {
 
 export async function listInventory(): Promise<InventoryItem[]> {
   if (!USE_MOCK) {
-    // GET /products/ در قرارداد شناسه‌ی قطعه، تاریخ ثبت و وضعیت ندارد
-    // و مدل «قطعه‌ی تکی یا موجودی گروهی» هنوز نهایی نیست (BD-15)
-    throw new Error("INVENTORY_LIST_NOT_READY");
+    const list = await api<ProductApi[]>("/products/?page_size=100");
+    return list.map(fromProduct).sort((a, b) => a.id - b.id);
   }
   return [...read()].sort((a, b) => a.id - b.id);
 }
 
 export async function getInventoryItem(id: number): Promise<InventoryItem> {
-  if (!USE_MOCK) throw new Error("INVENTORY_ITEM_NOT_READY");
+  if (!USE_MOCK) {
+    return fromProduct(await api<ProductApi>("/products/" + id + "/"));
+  }
   const found = read().find((i) => i.id === id);
   if (!found) throw notFound();
   return found;
@@ -124,8 +129,24 @@ export async function findItemByQr(qrId: string): Promise<InventoryItem> {
 interface ProductApi {
   id: number;
   name: string;
+  category: Category;
   purity: number;
   weight_grams: string;
+  quantity: number;
+  available_quantity: number;
+  created_at: string;
+}
+
+function fromProduct(p: ProductApi): InventoryItem {
+  return {
+    id: p.id,
+    code: "#" + p.id,
+    category: p.category,
+    weight_grams: p.weight_grams,
+    carat: p.purity,
+    created_at: p.created_at,
+    status: p.available_quantity > 0 ? "AVAILABLE" : "SOLD",
+  };
 }
 
 export async function listAvailableItems(): Promise<StockItem[]> {
@@ -141,11 +162,13 @@ export async function listAvailableItems(): Promise<StockItem[]> {
       }));
   }
   const list = await api<ProductApi[]>("/products/?page_size=100");
-  return list.map((p) => ({
-    id: p.id,
-    code: "#" + p.id,
-    name: p.name,
-    weight_grams: p.weight_grams,
-    carat: Math.round((p.purity * 24) / 1000),
-  }));
+  return list
+    .filter((p) => p.available_quantity > 0)
+    .map((p) => ({
+      id: p.id,
+      code: "#" + p.id,
+      name: p.name,
+      weight_grams: p.weight_grams,
+      carat: p.purity,
+    }));
 }
