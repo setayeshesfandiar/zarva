@@ -16,7 +16,16 @@ class LoginSerializer(serializers.Serializer):
     username = serializers.CharField()
     password = serializers.CharField(
         write_only=True,
-        trim_whitespace=False
+        trim_whitespace=False,
+    )
+    device_id = serializers.CharField(
+        max_length=128,
+        required=False,
+    )
+    device_name = serializers.CharField(
+        max_length=150,
+        required=False,
+        allow_blank=True,
     )
 
 
@@ -28,11 +37,11 @@ class RegisterSerializer(serializers.Serializer):
     username = serializers.CharField(max_length=150)
     password = serializers.CharField(
         write_only=True,
-        trim_whitespace=False
+        trim_whitespace=False,
     )
     password_confirm = serializers.CharField(
         write_only=True,
-        trim_whitespace=False
+        trim_whitespace=False,
     )
     full_name = serializers.CharField(max_length=150)
     shop_name = serializers.CharField(max_length=150)
@@ -40,11 +49,20 @@ class RegisterSerializer(serializers.Serializer):
         max_length=20,
         required=False,
         allow_blank=True,
-        allow_null=True
+        allow_null=True,
     )
     address = serializers.CharField(
         required=False,
-        allow_blank=True
+        allow_blank=True,
+    )
+    device_id = serializers.CharField(
+        max_length=128,
+        required=False,
+    )
+    device_name = serializers.CharField(
+        max_length=150,
+        required=False,
+        allow_blank=True,
     )
 
     def validate_username(self, value):
@@ -62,14 +80,11 @@ class RegisterSerializer(serializers.Serializer):
 
         candidate_user = User(
             username=attrs['username'],
-            full_name=attrs['full_name']
+            full_name=attrs['full_name'],
         )
 
         try:
-            validate_password(
-                attrs['password'],
-                user=candidate_user
-            )
+            validate_password(attrs['password'], user=candidate_user)
         except DjangoValidationError as exc:
             raise serializers.ValidationError({
                 'password': list(exc.messages)
@@ -80,6 +95,8 @@ class RegisterSerializer(serializers.Serializer):
     @transaction.atomic
     def create(self, validated_data):
         validated_data.pop('password_confirm')
+        validated_data.pop('device_id', None)
+        validated_data.pop('device_name', None)
 
         password = validated_data.pop('password')
         username = validated_data.pop('username')
@@ -93,7 +110,7 @@ class RegisterSerializer(serializers.Serializer):
             name=shop_name,
             owner_name=full_name,
             phone=phone,
-            address=address
+            address=address,
         )
 
         user = User.objects.create_user(
@@ -101,7 +118,7 @@ class RegisterSerializer(serializers.Serializer):
             password=password,
             full_name=full_name,
             shop=shop,
-            role='OWNER'
+            role='OWNER',
         )
 
         return user

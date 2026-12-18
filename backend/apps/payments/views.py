@@ -1,14 +1,17 @@
+
 from decimal import Decimal
 
- 
+from django.utils.dateparse import parse_date
 from django.shortcuts import get_object_or_404
 from django.db.models import Exists, OuterRef, Sum
+
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import status
 
 from apps.parties.models import Party
+
 from .models import Payment, PartyLedgerEntry
 from .serializers import (
     PaymentCreateSerializer,
@@ -28,7 +31,10 @@ class PaymentListCreateView(APIView):
 
         queryset = Payment.objects.filter(
             shop_id=request.user.shop_id
-        ).select_related('party', 'invoice').order_by('-created_at', '-id')
+        ).select_related(
+            'party',
+            'invoice'
+        ).order_by('-created_at', '-id')
 
         party_id = request.query_params.get('party_id')
         direction = request.query_params.get('direction')
@@ -43,12 +49,73 @@ class PaymentListCreateView(APIView):
         if method:
             queryset = queryset.filter(method=method)
 
+        # فیلتر تاریخ شروع و پایان
+        date_from = request.query_params.get('date_from')
+        date_to = request.query_params.get('date_to')
+
+        parsed_date_from = None
+        parsed_date_to = None
+
+        if date_from:
+            parsed_date_from = parse_date(date_from)
+
+            if parsed_date_from is None:
+                return Response({
+                    'error': {
+                        'code': 'INVALID_DATE_FROM',
+                        'message': 'فرمت تاریخ شروع نامعتبر است. فرمت صحیح YYYY-MM-DD است.',
+                        'details': {}
+                    }
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            queryset = queryset.filter(
+                created_at__date__gte=parsed_date_from
+            )
+
+        if date_to:
+            parsed_date_to = parse_date(date_to)
+
+            if parsed_date_to is None:
+                return Response({
+                    'error': {
+                        'code': 'INVALID_DATE_TO',
+                        'message': 'فرمت تاریخ پایان نامعتبر است. فرمت صحیح YYYY-MM-DD است.',
+                        'details': {}
+                    }
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            queryset = queryset.filter(
+                created_at__date__lte=parsed_date_to
+            )
+
+        if (
+            parsed_date_from
+            and parsed_date_to
+            and parsed_date_from > parsed_date_to
+        ):
+            return Response({
+                'error': {
+                    'code': 'INVALID_DATE_RANGE',
+                    'message': 'تاریخ شروع نمی‌تواند بعد از تاریخ پایان باشد.',
+                    'details': {}
+                }
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # صفحه‌بندی
         try:
-            page = max(int(request.query_params.get('page', 1)), 1)
+            page = max(
+                int(request.query_params.get('page', 1)),
+                1
+            )
+
             page_size = min(
-                max(int(request.query_params.get('page_size', 20)), 1),
+                max(
+                    int(request.query_params.get('page_size', 20)),
+                    1
+                ),
                 100
             )
+
         except ValueError:
             return Response({
                 'error': {
@@ -59,7 +126,9 @@ class PaymentListCreateView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         total = queryset.count()
+
         start = (page - 1) * page_size
+
         results = queryset[start:start + page_size]
 
         return Response({
@@ -71,14 +140,45 @@ class PaymentListCreateView(APIView):
                 'page': page,
                 'page_size': page_size,
                 'total_items': total,
-                'total_pages': (total + page_size - 1) // page_size
+                'total_pages': (
+                    (total + page_size - 1) // page_size
+                )
             }
         })
 
     def post(self, request):
 
+        # پشتیبانی از Idempotency-Key در هدر و بدنه
+        request_data = request.data.copy()
+
+        header_key = request.headers.get('Idempotency-Key')
+        body_key = request_data.get('idempotency_key')
+
+        if header_key:
+            header_key = header_key.strip()
+
+            if not header_key:
+                return Response({
+                    'error': {
+                        'code': 'INVALID_IDEMPOTENCY_KEY',
+                        'message': 'هدر Idempotency-Key نمی‌تواند خالی باشد.',
+                        'details': {}
+                    }
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if body_key and body_key.strip() != header_key:
+                return Response({
+                    'error': {
+                        'code': 'IDEMPOTENCY_KEY_MISMATCH',
+                        'message': 'مقدار Idempotency-Key در هدر و بدنه یکسان نیست.',
+                        'details': {}
+                    }
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            request_data['idempotency_key'] = header_key
+
         serializer = PaymentCreateSerializer(
-            data=request.data,
+            data=request_data,
             context={'request': request}
         )
 
@@ -120,7 +220,10 @@ class PaymentDetailView(APIView):
     def get(self, request, payment_id):
 
         payment = get_object_or_404(
-            Payment.objects.select_related('party', 'invoice'),
+            Payment.objects.select_related(
+                'party',
+                'invoice'
+            ),
             id=payment_id,
             shop_id=request.user.shop_id
         )
@@ -128,7 +231,6 @@ class PaymentDetailView(APIView):
         return Response({
             'data': PaymentOutputSerializer(payment).data
         })
-
 
 
 class PartyStatementView(APIView):
@@ -148,19 +250,20 @@ class PartyStatementView(APIView):
             party=party
         ).order_by('-created_at', '-id')
 
-        # مانده واقعی پولی:
-        # مثبت = طرف حساب به فروشگاه بدهکار است.
+        # مانده واقعی پولی
         money_balance = (
-            entries.aggregate(total=Sum('money_delta'))['total']
+            entries.aggregate(
+                total=Sum('money_delta')
+            )['total']
             or Decimal('0')
         )
 
-        # شناسایی سندهای پرداختی که برگشت خورده‌اند.
+        # شناسایی سندهای پرداختی که برگشت خورده‌اند
         reversed_entries = PartyLedgerEntry.objects.filter(
             reversal_of=OuterRef('pk')
         )
 
-        # فقط پرداخت‌هایی که هنوز برگشت نخورده‌اند.
+        # فقط پرداخت‌هایی که هنوز برگشت نخورده‌اند
         payment_entries = (
             entries
             .filter(entry_type='PAYMENT')
@@ -175,7 +278,9 @@ class PartyStatementView(APIView):
             payment_entries.filter(
                 method='MONEY',
                 direction='RECEIVED'
-            ).aggregate(total=Sum('amount_money'))['total']
+            ).aggregate(
+                total=Sum('amount_money')
+            )['total']
             or Decimal('0')
         )
 
@@ -183,7 +288,9 @@ class PartyStatementView(APIView):
             payment_entries.filter(
                 method='MONEY',
                 direction='PAID'
-            ).aggregate(total=Sum('amount_money'))['total']
+            ).aggregate(
+                total=Sum('amount_money')
+            )['total']
             or Decimal('0')
         )
 
@@ -192,7 +299,9 @@ class PartyStatementView(APIView):
             payment_entries.filter(
                 method='GOLD',
                 direction='RECEIVED'
-            ).aggregate(total=Sum('gold_weight_grams'))['total']
+            ).aggregate(
+                total=Sum('gold_weight_grams')
+            )['total']
             or Decimal('0')
         )
 
@@ -200,7 +309,9 @@ class PartyStatementView(APIView):
             payment_entries.filter(
                 method='GOLD',
                 direction='PAID'
-            ).aggregate(total=Sum('gold_weight_grams'))['total']
+            ).aggregate(
+                total=Sum('gold_weight_grams')
+            )['total']
             or Decimal('0')
         )
 
@@ -240,7 +351,9 @@ class PartyStatementView(APIView):
                     method='GOLD',
                     gold_purity=purity,
                     direction='RECEIVED'
-                ).aggregate(total=Sum('gold_weight_grams'))['total']
+                ).aggregate(
+                    total=Sum('gold_weight_grams')
+                )['total']
                 or Decimal('0')
             )
 
@@ -249,7 +362,9 @@ class PartyStatementView(APIView):
                     method='GOLD',
                     gold_purity=purity,
                     direction='PAID'
-                ).aggregate(total=Sum('gold_weight_grams'))['total']
+                ).aggregate(
+                    total=Sum('gold_weight_grams')
+                )['total']
                 or Decimal('0')
             )
 
@@ -271,7 +386,9 @@ class PartyStatementView(APIView):
                 'money': {
                     'received': str(money_received),
                     'paid': str(money_paid),
-                    'net_received': str(money_received - money_paid),
+                    'net_received': str(
+                        money_received - money_paid
+                    ),
                     'balance': str(money_balance)
                 },
                 'gold': {
@@ -286,6 +403,7 @@ class PartyStatementView(APIView):
             }
         })
 
+
 class PaymentReverseView(APIView):
 
     permission_classes = [IsAuthenticated]
@@ -298,7 +416,10 @@ class PaymentReverseView(APIView):
             shop_id=request.user.shop_id
         )
 
-        serializer = PaymentReverseSerializer(data=request.data)
+        serializer = PaymentReverseSerializer(
+            data=request.data
+        )
+
         serializer.is_valid(raise_exception=True)
 
         try:

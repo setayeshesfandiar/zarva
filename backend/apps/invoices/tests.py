@@ -1,10 +1,29 @@
-﻿from decimal import Decimal
+﻿
+from decimal import Decimal
 
-from django.test import SimpleTestCase
+from django.contrib.auth import get_user_model
+from django.db.models import Sum
+from django.test import SimpleTestCase, TestCase
 
-from apps.invoices.models import Invoice
-from apps.invoices.services import calculate_line
+from rest_framework.test import APIClient
 
+from apps.shops.models import Shop
+from apps.parties.models import Party
+from apps.inventory.models import InventoryItem, InventoryMovement
+from apps.invoices.models import Invoice, InvoiceItem
+from apps.invoices.services import (
+    calculate_line,
+    finalize_invoice,
+    reverse_invoice,
+    get_invoice_settlement,
+)
+from apps.payments.models import Payment, PartyLedgerEntry
+from apps.payments.services import create_payment, reverse_payment
+
+
+# =========================================================
+# Calculation Tests
+# =========================================================
 
 class CalculateLineTests(SimpleTestCase):
 
@@ -77,19 +96,12 @@ class CalculateLineTests(SimpleTestCase):
         self.assertEqual(result['base_amount'], Decimal('1.00'))
         self.assertEqual(result['total_amount'], Decimal('1.00'))
 
-from django.contrib.auth import get_user_model
-from django.db.models import Sum
-from django.test import TestCase
 
-from apps.shops.models import Shop
-from apps.parties.models import Party
-from apps.inventory.models import InventoryItem, InventoryMovement
-from apps.invoices.models import Invoice, InvoiceItem
-from apps.invoices.services import finalize_invoice
-from apps.payments.models import PartyLedgerEntry
+# =========================================================
+# Shared Integration Test Setup
+# =========================================================
 
-
-class InvoiceFinalizeIntegrationTests(TestCase):
+class InvoiceTestBase(TestCase):
 
     def setUp(self):
         User = get_user_model()
@@ -118,33 +130,44 @@ class InvoiceFinalizeIntegrationTests(TestCase):
             name='انگشتر تست',
             category=InventoryItem.Category.NEW_GOLD,
             purity=750,
-            weight_grams= '5.000',
+            weight_grams='5.000',
             quantity=1,
             ownership_type=InventoryItem.OwnershipType.SHOP_OWNED,
         )
 
-    def create_invoice(self, opening_quantity=1):
-        if opening_quantity:
+    def create_invoice(
+        self,
+        invoice_type=Invoice.InvoiceType.SALE,
+        opening_quantity=1,
+        opening_weight='5.000',
+        invoice_number='TEST-INVOICE-001',
+    ):
+        if (
+            opening_quantity
+            or Decimal(str(opening_weight)) != Decimal('0')
+        ):
             InventoryMovement.objects.create(
                 shop=self.shop,
                 product=self.product,
                 movement_type=InventoryMovement.MovementType.OPENING_BALANCE,
                 quantity_change=opening_quantity,
-                weight_change_grams='5.000',
+                weight_change_grams=opening_weight,
                 created_by=self.user,
             )
 
+        is_sale = invoice_type == Invoice.InvoiceType.SALE
+
         invoice = Invoice.objects.create(
             shop=self.shop,
-            invoice_number='TEST-INVOICE-001',
-            invoice_type=Invoice.InvoiceType.SALE,
+            invoice_number=invoice_number,
+            invoice_type=invoice_type,
             party=self.party,
             created_by=self.user,
             subtotal='42500000.00',
-            wage_total='4250000.00',
-            profit_total='2975000.00',
-            tax_total='127500.00',
-            total_amount='49852500.00',
+            wage_total='4250000.00' if is_sale else '0.00',
+            profit_total='2975000.00' if is_sale else '0.00',
+            tax_total='127500.00' if is_sale else '0.00',
+            total_amount='49852500.00' if is_sale else '42500000.00',
         )
 
         InvoiceItem.objects.create(
@@ -155,18 +178,40 @@ class InvoiceFinalizeIntegrationTests(TestCase):
             purity=750,
             rate_per_gram='8500000.00',
             base_amount='42500000.00',
-            wage_percent='10.00',
-            wage_amount='4250000.00',
-            profit_percent='7.00',
-            profit_amount='2975000.00',
-            tax_percent='3.00',
-            tax_amount='127500.00',
-            total_amount='49852500.00',
+            wage_percent='10.00' if is_sale else '0.00',
+            wage_amount='4250000.00' if is_sale else '0.00',
+            profit_percent='7.00' if is_sale else '0.00',
+            profit_amount='2975000.00' if is_sale else '0.00',
+            tax_percent='3.00' if is_sale else '0.00',
+            tax_amount='127500.00' if is_sale else '0.00',
+            total_amount='49852500.00' if is_sale else '42500000.00',
         )
 
         return invoice
 
-    def test_finalize_sale_updates_inventory_and_ledger(self):
+    def inventory_totals(self):
+        movements = InventoryMovement.objects.filter(
+            product=self.product
+        )
+
+        totals = movements.aggregate(
+            quantity=Sum('quantity_change'),
+            weight=Sum('weight_change_grams'),
+        )
+
+        return (
+            totals['quantity'] or 0,
+            totals['weight'] or Decimal('0.000'),
+        )
+
+
+# =========================================================
+# Invoice Finalization Tests
+# =========================================================
+
+class InvoiceFinalizeIntegrationTests(InvoiceTestBase):
+
+    def test_finalize_sale_updates_inventory_and_money_ledger_only(self):
         invoice = self.create_invoice()
 
         finalized = finalize_invoice(invoice.id, self.user)
@@ -174,41 +219,83 @@ class InvoiceFinalizeIntegrationTests(TestCase):
         self.assertEqual(finalized.status, Invoice.Status.FINALIZED)
         self.assertIsNotNone(finalized.finalized_at)
 
-        movements = InventoryMovement.objects.filter(
-            product=self.product
-        )
-
-        total_quantity = movements.aggregate(
-            total=Sum('quantity_change')
-        )['total']
-
-        total_weight = movements.aggregate(
-            total=Sum('weight_change_grams')
-        )['total']
+        total_quantity, total_weight = self.inventory_totals()
 
         self.assertEqual(total_quantity, 0)
-        self.assertEqual(total_weight, 0)
+        self.assertEqual(total_weight, Decimal('0.000'))
 
-        sale_movement = movements.get(
+        sale_movement = InventoryMovement.objects.get(
             source_type='INVOICE',
             source_id=invoice.id,
         )
 
         self.assertEqual(sale_movement.quantity_change, -1)
-        self.assertEqual(sale_movement.weight_change_grams, -5)
+        self.assertEqual(
+            sale_movement.weight_change_grams,
+            Decimal('-5.000'),
+        )
 
         ledger = PartyLedgerEntry.objects.filter(invoice=invoice)
 
-        self.assertEqual(ledger.count(), 2)
+        self.assertEqual(ledger.count(), 1)
 
         money_entry = ledger.get(component_key='MONEY')
-        gold_entry = ledger.get(component_key='GOLD_750')
 
-        self.assertEqual(money_entry.money_delta, 49852500)
-        self.assertEqual(gold_entry.gold_weight_delta, 5)
+        self.assertEqual(
+            money_entry.money_delta,
+            Decimal('49852500.00'),
+        )
+
+        self.assertEqual(
+            money_entry.gold_weight_delta,
+            Decimal('0.000'),
+        )
+
+        self.assertFalse(
+            ledger.exclude(component_key='MONEY').exists()
+        )
+
+    def test_finalize_purchase_creates_money_ledger_without_gold_debt(self):
+        invoice = self.create_invoice(
+            invoice_type=Invoice.InvoiceType.PURCHASE,
+            opening_quantity=0,
+            opening_weight='0.000',
+        )
+
+        finalized = finalize_invoice(invoice.id, self.user)
+
+        self.assertEqual(finalized.status, Invoice.Status.FINALIZED)
+
+        total_quantity, total_weight = self.inventory_totals()
+
+        self.assertEqual(total_quantity, 1)
+        self.assertEqual(total_weight, Decimal('5.000'))
+
+        ledger = PartyLedgerEntry.objects.filter(invoice=invoice)
+
+        self.assertEqual(ledger.count(), 1)
+
+        money_entry = ledger.get(component_key='MONEY')
+
+        self.assertEqual(
+            money_entry.money_delta,
+            Decimal('-42500000.00'),
+        )
+
+        self.assertEqual(
+            money_entry.gold_weight_delta,
+            Decimal('0.000'),
+        )
+
+        self.assertFalse(
+            ledger.exclude(component_key='MONEY').exists()
+        )
 
     def test_finalize_fails_when_stock_is_insufficient(self):
-        invoice = self.create_invoice(opening_quantity=0)
+        invoice = self.create_invoice(
+            opening_quantity=0,
+            opening_weight='0.000',
+        )
 
         with self.assertRaises(ValueError):
             finalize_invoice(invoice.id, self.user)
@@ -226,6 +313,47 @@ class InvoiceFinalizeIntegrationTests(TestCase):
 
         self.assertFalse(
             PartyLedgerEntry.objects.filter(invoice=invoice).exists()
+        )
+
+    def test_finalize_fails_when_weight_is_insufficient(self):
+        invoice = self.create_invoice(
+            opening_quantity=1,
+            opening_weight='4.000',
+        )
+
+        with self.assertRaises(ValueError):
+            finalize_invoice(invoice.id, self.user)
+
+        invoice.refresh_from_db()
+
+        self.assertEqual(invoice.status, Invoice.Status.DRAFT)
+
+        self.assertFalse(
+            InventoryMovement.objects.filter(
+                source_type='INVOICE',
+                source_id=invoice.id,
+            ).exists()
+        )
+
+    def test_finalize_fails_for_consigned_product(self):
+        self.product.ownership_type = InventoryItem.OwnershipType.CONSIGNED
+        self.product.owner_party = self.party
+        self.product.save()
+
+        invoice = self.create_invoice()
+
+        with self.assertRaises(ValueError):
+            finalize_invoice(invoice.id, self.user)
+
+        invoice.refresh_from_db()
+
+        self.assertEqual(invoice.status, Invoice.Status.DRAFT)
+
+        self.assertFalse(
+            InventoryMovement.objects.filter(
+                source_type='INVOICE',
+                source_id=invoice.id,
+            ).exists()
         )
 
     def test_invoice_cannot_be_finalized_twice(self):
@@ -256,4 +384,507 @@ class InvoiceFinalizeIntegrationTests(TestCase):
         self.assertEqual(
             PartyLedgerEntry.objects.filter(invoice=invoice).count(),
             ledger_count_before,
+        )
+
+
+# =========================================================
+# Invoice Reversal Tests
+# =========================================================
+
+class InvoiceReverseIntegrationTests(InvoiceTestBase):
+
+    def test_reverse_sale_restores_inventory_and_ledger(self):
+        invoice = self.create_invoice()
+
+        finalize_invoice(invoice.id, self.user)
+
+        reversed_invoice = reverse_invoice(
+            invoice.id,
+            self.user,
+            reason='تست برگشت فروش',
+        )
+
+        self.assertEqual(
+            reversed_invoice.status,
+            Invoice.Status.REVERSED,
+        )
+
+        self.assertIsNotNone(reversed_invoice.reversed_at)
+
+        total_quantity, total_weight = self.inventory_totals()
+
+        self.assertEqual(total_quantity, 1)
+        self.assertEqual(total_weight, Decimal('5.000'))
+
+        reversal_movement = InventoryMovement.objects.get(
+            source_type='INVOICE_REVERSAL',
+            source_id=invoice.id,
+        )
+
+        self.assertEqual(reversal_movement.quantity_change, 1)
+        self.assertEqual(
+            reversal_movement.weight_change_grams,
+            Decimal('5.000'),
+        )
+
+        original_entries = PartyLedgerEntry.objects.filter(
+            invoice=invoice,
+            entry_type=PartyLedgerEntry.EntryType.INVOICE,
+        )
+
+        self.assertEqual(original_entries.count(), 1)
+
+        for entry in original_entries:
+            reversal = PartyLedgerEntry.objects.get(
+                reversal_of=entry
+            )
+
+            self.assertEqual(
+                reversal.entry_type,
+                PartyLedgerEntry.EntryType.REVERSAL,
+            )
+
+            self.assertEqual(
+                reversal.money_delta,
+                -entry.money_delta,
+            )
+
+            self.assertEqual(
+                reversal.gold_weight_delta,
+                -entry.gold_weight_delta,
+            )
+
+    def test_reverse_sale_cannot_be_done_twice(self):
+        invoice = self.create_invoice()
+
+        finalize_invoice(invoice.id, self.user)
+
+        reverse_invoice(
+            invoice.id,
+            self.user,
+            reason='تست برگشت فروش',
+        )
+
+        movement_count = InventoryMovement.objects.filter(
+            source_type='INVOICE_REVERSAL',
+            source_id=invoice.id,
+        ).count()
+
+        with self.assertRaises(ValueError):
+            reverse_invoice(
+                invoice.id,
+                self.user,
+                reason='برگشت دوباره',
+            )
+
+        self.assertEqual(
+            InventoryMovement.objects.filter(
+                source_type='INVOICE_REVERSAL',
+                source_id=invoice.id,
+            ).count(),
+            movement_count,
+        )
+
+    def test_reverse_purchase_removes_inventory(self):
+        invoice = self.create_invoice(
+            invoice_type=Invoice.InvoiceType.PURCHASE,
+            opening_quantity=0,
+            opening_weight='0.000',
+        )
+
+        finalize_invoice(invoice.id, self.user)
+
+        total_quantity, total_weight = self.inventory_totals()
+
+        self.assertEqual(total_quantity, 1)
+        self.assertEqual(total_weight, Decimal('5.000'))
+
+        reversed_invoice = reverse_invoice(
+            invoice.id,
+            self.user,
+            reason='تست برگشت خرید',
+        )
+
+        self.assertEqual(
+            reversed_invoice.status,
+            Invoice.Status.REVERSED,
+        )
+
+        total_quantity, total_weight = self.inventory_totals()
+
+        self.assertEqual(total_quantity, 0)
+        self.assertEqual(total_weight, Decimal('0.000'))
+
+    def test_reverse_purchase_fails_when_stock_was_consumed(self):
+        invoice = self.create_invoice(
+            invoice_type=Invoice.InvoiceType.PURCHASE,
+            opening_quantity=0,
+            opening_weight='0.000',
+        )
+
+        finalize_invoice(invoice.id, self.user)
+
+        InventoryMovement.objects.create(
+            shop=self.shop,
+            product=self.product,
+            movement_type=InventoryMovement.MovementType.SALE,
+            quantity_change=-1,
+            weight_change_grams='-5.000',
+            created_by=self.user,
+        )
+
+        with self.assertRaises(ValueError):
+            reverse_invoice(
+                invoice.id,
+                self.user,
+                reason='تست عدم موجودی',
+            )
+
+        invoice.refresh_from_db()
+
+        self.assertEqual(invoice.status, Invoice.Status.FINALIZED)
+
+
+# =========================================================
+# Invoice Settlement Integration Tests
+# =========================================================
+
+class InvoiceSettlementIntegrationTests(InvoiceTestBase):
+
+    def create_linked_payment(
+        self,
+        invoice,
+        direction=Payment.Direction.RECEIVED,
+        method=Payment.Method.MONEY,
+        amount_money=Decimal('1000000.00'),
+        gold_weight_grams=None,
+        gold_purity=None,
+    ):
+        payment, created = create_payment(
+            user=self.user,
+            validated_data={
+                'party': self.party,
+                'invoice': invoice,
+                'direction': direction,
+                'method': method,
+                'amount_money': amount_money,
+                'gold_weight_grams': gold_weight_grams,
+                'gold_purity': gold_purity,
+                'tracking_code': '',
+                'notes': '',
+                'idempotency_key': None,
+            },
+        )
+
+        self.assertTrue(created)
+        return payment
+
+    def test_partial_money_payment_updates_settlement(self):
+        invoice = self.create_invoice()
+        finalize_invoice(invoice.id, self.user)
+
+        self.create_linked_payment(
+            invoice,
+            amount_money=Decimal('4000000.00'),
+        )
+
+        settlement = get_invoice_settlement(invoice)
+
+        self.assertEqual(
+            settlement['received_money'],
+            Decimal('4000000.00'),
+        )
+
+        self.assertEqual(
+            settlement['settled_money'],
+            Decimal('4000000.00'),
+        )
+
+        self.assertEqual(
+            settlement['remaining_money'],
+            Decimal('45852500.00'),
+        )
+
+        self.assertEqual(
+            settlement['settlement_status'],
+            'PARTIAL',
+        )
+
+    def test_full_money_payment_marks_invoice_as_paid(self):
+        invoice = self.create_invoice()
+        finalize_invoice(invoice.id, self.user)
+
+        self.create_linked_payment(
+            invoice,
+            amount_money=Decimal('49852500.00'),
+        )
+
+        settlement = get_invoice_settlement(invoice)
+
+        self.assertEqual(
+            settlement['settled_money'],
+            Decimal('49852500.00'),
+        )
+
+        self.assertEqual(
+            settlement['remaining_money'],
+            Decimal('0.00'),
+        )
+
+        self.assertEqual(
+            settlement['settlement_status'],
+            'PAID',
+        )
+
+    def test_reversed_payment_is_excluded_from_settlement(self):
+        invoice = self.create_invoice()
+        finalize_invoice(invoice.id, self.user)
+
+        payment = self.create_linked_payment(
+            invoice,
+            amount_money=Decimal('4000000.00'),
+        )
+
+        settlement_before = get_invoice_settlement(invoice)
+
+        self.assertEqual(
+            settlement_before['settlement_status'],
+            'PARTIAL',
+        )
+
+        reverse_payment(
+            payment_id=payment.id,
+            user=self.user,
+            reason='تست برگشت پرداخت',
+        )
+
+        settlement_after = get_invoice_settlement(invoice)
+
+        self.assertEqual(
+            settlement_after['received_money'],
+            Decimal('0.00'),
+        )
+
+        self.assertEqual(
+            settlement_after['settled_money'],
+            Decimal('0.00'),
+        )
+
+        self.assertEqual(
+            settlement_after['remaining_money'],
+            Decimal('49852500.00'),
+        )
+
+        self.assertEqual(
+            settlement_after['settlement_status'],
+            'UNPAID',
+        )
+
+    def test_gold_payment_does_not_change_money_settlement(self):
+        invoice = self.create_invoice()
+        finalize_invoice(invoice.id, self.user)
+
+        self.create_linked_payment(
+            invoice,
+            method=Payment.Method.GOLD,
+            amount_money=None,
+            gold_weight_grams=Decimal('2.000'),
+            gold_purity=750,
+        )
+
+        settlement = get_invoice_settlement(invoice)
+
+        self.assertEqual(
+            settlement['settled_money'],
+            Decimal('0.00'),
+        )
+
+        self.assertEqual(
+            settlement['remaining_money'],
+            Decimal('49852500.00'),
+        )
+
+        self.assertEqual(
+            settlement['settlement_status'],
+            'UNPAID',
+        )
+
+        self.assertEqual(
+            settlement['gold']['received'],
+            [
+                {
+                    'purity': 750,
+                    'weight_grams': Decimal('2.000'),
+                }
+            ],
+        )
+
+        self.assertEqual(
+            settlement['gold']['paid'],
+            [],
+        )
+
+    def test_invoice_cannot_be_reversed_before_linked_payment(self):
+        invoice = self.create_invoice()
+        finalize_invoice(invoice.id, self.user)
+
+        payment = self.create_linked_payment(
+            invoice,
+            amount_money=Decimal('4000000.00'),
+        )
+
+        with self.assertRaises(ValueError):
+            reverse_invoice(
+                invoice.id,
+                self.user,
+                reason='تست جلوگیری از ابطال',
+            )
+
+        invoice.refresh_from_db()
+
+        self.assertEqual(
+            invoice.status,
+            Invoice.Status.FINALIZED,
+        )
+
+        reverse_payment(
+            payment_id=payment.id,
+            user=self.user,
+            reason='برگشت پرداخت برای ابطال فاکتور',
+        )
+
+        reversed_invoice = reverse_invoice(
+            invoice.id,
+            self.user,
+            reason='ابطال پس از برگشت پرداخت',
+        )
+
+        self.assertEqual(
+            reversed_invoice.status,
+            Invoice.Status.REVERSED,
+        )
+
+    
+    def test_payment_without_invoice_does_not_change_invoice_settlement(self):
+        invoice = self.create_invoice()
+        finalize_invoice(invoice.id, self.user)
+
+        settlement_before = get_invoice_settlement(invoice)
+
+        payment, created = create_payment(
+            user=self.user,
+            validated_data={
+                'party': self.party,
+                'invoice': None,
+                'direction': Payment.Direction.RECEIVED,
+                'method': Payment.Method.MONEY,
+                'amount_money': Decimal('10000000.00'),
+                'gold_weight_grams': None,
+                'gold_purity': None,
+                'tracking_code': '',
+                'notes': 'پرداخت بدون فاکتور',
+                'idempotency_key': None,
+            },
+        )
+
+        self.assertTrue(created)
+        self.assertIsNone(payment.invoice_id)
+
+        settlement_after = get_invoice_settlement(invoice)
+
+        self.assertEqual(
+            settlement_after['settled_money'],
+            settlement_before['settled_money'],
+        )
+        self.assertEqual(
+            settlement_after['remaining_money'],
+            settlement_before['remaining_money'],
+        )
+        self.assertEqual(
+            settlement_after['settlement_status'],
+            settlement_before['settlement_status'],
+        )
+
+        self.assertTrue(
+            PartyLedgerEntry.objects.filter(
+                payment=payment,
+                entry_type=PartyLedgerEntry.EntryType.PAYMENT,
+            ).exists()
+        )
+
+# =========================================================
+# Multi-Shop API Isolation Tests
+# =========================================================
+
+class InvoiceAPICrossShopIsolationTests(InvoiceTestBase):
+
+    def setUp(self):
+        super().setUp()
+
+        User = get_user_model()
+
+        self.other_shop = Shop.objects.create(
+            name='فروشگاه دوم تست',
+            default_karat=18,
+        )
+
+        self.other_user = User.objects.create_user(
+            username='invoice_other_shop_user',
+            password='test-password-456',
+            full_name='کاربر فروشگاه دوم',
+            shop=self.other_shop,
+            role='OWNER',
+        )
+
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.other_user)
+
+        self.invoice = self.create_invoice()
+
+        self.invoice_url = (
+            f'/api/v1/invoices/{self.invoice.id}/'
+        )
+
+    def test_other_shop_cannot_view_invoice(self):
+        response = self.client.get(self.invoice_url)
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_other_shop_cannot_finalize_invoice(self):
+        response = self.client.post(
+            f'{self.invoice_url}finalize/'
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+        self.invoice.refresh_from_db()
+
+        self.assertEqual(
+            self.invoice.status,
+            Invoice.Status.DRAFT,
+        )
+
+        self.assertFalse(
+            InventoryMovement.objects.filter(
+                source_id=self.invoice.id,
+                source_type='INVOICE',
+            ).exists()
+        )
+
+    def test_other_shop_cannot_reverse_invoice(self):
+        finalize_invoice(self.invoice.id, self.user)
+
+        response = self.client.post(
+            f'{self.invoice_url}reverse/',
+            {'reason': 'تست دسترسی بین فروشگاه‌ها'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+        self.invoice.refresh_from_db()
+
+        self.assertEqual(
+            self.invoice.status,
+            Invoice.Status.FINALIZED,
         )

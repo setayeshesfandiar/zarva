@@ -1,3 +1,4 @@
+
 from rest_framework import serializers
 
 from apps.parties.models import Party
@@ -20,6 +21,12 @@ class PaymentCreateSerializer(serializers.Serializer):
 
     method = serializers.ChoiceField(
         choices=Payment.Method.choices
+    )
+
+    payment_method = serializers.ChoiceField(
+        choices=Payment.PaymentMethod.choices,
+        required=False,
+        allow_null=True
     )
 
     amount_money = serializers.DecimalField(
@@ -64,8 +71,14 @@ class PaymentCreateSerializer(serializers.Serializer):
     def validate(self, attrs):
 
         method = attrs['method']
+        payment_method = attrs.get('payment_method')
 
         if method == Payment.Method.MONEY:
+
+            if payment_method is None:
+                raise serializers.ValidationError({
+                    'payment_method': 'روش پرداخت الزامی است.'
+                })
 
             if attrs.get('amount_money') is None:
                 raise serializers.ValidationError({
@@ -78,16 +91,21 @@ class PaymentCreateSerializer(serializers.Serializer):
                 })
 
             if attrs.get('gold_weight_grams') is not None:
-                raise serializers.ValidationError(
-                    'برای پرداخت نقدی وزن طلا وارد نکنید.'
-                )
+                raise serializers.ValidationError({
+                    'gold_weight_grams': 'برای پرداخت نقدی وزن طلا وارد نکنید.'
+                })
 
             if attrs.get('gold_purity') is not None:
-                raise serializers.ValidationError(
-                    'برای پرداخت نقدی عیار طلا وارد نکنید.'
-                )
+                raise serializers.ValidationError({
+                    'gold_purity': 'برای پرداخت نقدی عیار طلا وارد نکنید.'
+                })
 
         elif method == Payment.Method.GOLD:
+
+            if payment_method is not None:
+                raise serializers.ValidationError({
+                    'payment_method': 'برای پرداخت طلایی روش پرداخت پولی وارد نکنید.'
+                })
 
             if attrs.get('gold_weight_grams') is None:
                 raise serializers.ValidationError({
@@ -105,9 +123,9 @@ class PaymentCreateSerializer(serializers.Serializer):
                 })
 
             if attrs.get('amount_money') is not None:
-                raise serializers.ValidationError(
-                    'برای پرداخت طلایی مبلغ نقدی وارد نکنید.'
-                )
+                raise serializers.ValidationError({
+                    'amount_money': 'برای پرداخت طلایی مبلغ نقدی وارد نکنید.'
+                })
 
         party = Party.objects.filter(
             id=attrs['party_id'],
@@ -169,6 +187,7 @@ class PaymentOutputSerializer(serializers.ModelSerializer):
             'invoice_number',
             'direction',
             'method',
+            'payment_method',
             'amount_money',
             'gold_weight_grams',
             'gold_purity',
@@ -201,6 +220,8 @@ class LedgerEntrySerializer(serializers.ModelSerializer):
             'created_at',
         ]
         read_only_fields = fields
+
+
 class PaymentReverseSerializer(serializers.Serializer):
     reason = serializers.CharField(
         max_length=255,

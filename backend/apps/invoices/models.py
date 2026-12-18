@@ -2,7 +2,10 @@
 from decimal import Decimal
 
 from django.conf import settings
-from django.core.validators import MinValueValidator
+from django.core.validators import (
+    MinValueValidator,
+    MaxValueValidator,
+)
 from django.db import models
 from django.utils import timezone
 
@@ -29,6 +32,10 @@ class Invoice(models.Model):
     invoice_type = models.CharField(
         max_length=10,
         choices=InvoiceType.choices,
+    )
+
+    invoice_date = models.DateField(
+        default=timezone.localdate,
     )
 
     status = models.CharField(
@@ -112,6 +119,7 @@ class Invoice(models.Model):
             models.Index(fields=['shop', 'status']),
             models.Index(fields=['shop', 'invoice_type']),
             models.Index(fields=['shop', 'created_at']),
+            models.Index(fields=['shop', 'invoice_date']),
         ]
 
     def __str__(self):
@@ -120,16 +128,63 @@ class Invoice(models.Model):
 
 class InvoiceItem(models.Model):
 
+    class Category(models.TextChoices):
+        NEW_GOLD = 'NEW_GOLD', 'New Gold'
+        USED_GOLD = 'USED_GOLD', 'Used Gold'
+        BROKEN_GOLD = 'BROKEN_GOLD', 'Broken Gold'
+        BULLION = 'BULLION', 'Bullion'
+        OTHER = 'OTHER', 'Other'
+
+    class OwnershipType(models.TextChoices):
+        SHOP_OWNED = 'SHOP_OWNED', 'Shop Owned'
+        CONSIGNED = 'CONSIGNED', 'Consigned'
+
     invoice = models.ForeignKey(
         Invoice,
         on_delete=models.PROTECT,
         related_name='items',
     )
 
+    # در خرید، محصول هنگام نهایی‌سازی ساخته می‌شود.
+    # در فروش، محصول باید از قبل انتخاب شده باشد.
     product = models.ForeignKey(
         'inventory.InventoryItem',
         on_delete=models.PROTECT,
         related_name='invoice_items',
+        null=True,
+        blank=True,
+    )
+
+    # اطلاعاتی که برای ساخت محصول خرید لازم هستند.
+    item_name = models.CharField(
+        max_length=150,
+        blank=True,
+        default='',
+    )
+
+    category = models.CharField(
+        max_length=30,
+        choices=Category.choices,
+        default=Category.NEW_GOLD,
+    )
+
+    ownership_type = models.CharField(
+        max_length=20,
+        choices=OwnershipType.choices,
+        default=OwnershipType.SHOP_OWNED,
+    )
+
+    owner_party = models.ForeignKey(
+        'parties.Party',
+        on_delete=models.PROTECT,
+        related_name='consigned_invoice_items',
+        null=True,
+        blank=True,
+    )
+
+    description = models.TextField(
+        blank=True,
+        default='',
     )
 
     quantity = models.PositiveIntegerField(
@@ -139,11 +194,16 @@ class InvoiceItem(models.Model):
     weight_grams = models.DecimalField(
         max_digits=14,
         decimal_places=3,
-        validators=[MinValueValidator(Decimal('0.001'))],
+        validators=[
+            MinValueValidator(Decimal('0.001')),
+        ],
     )
 
     purity = models.PositiveSmallIntegerField(
-        validators=[MinValueValidator(1)],
+        validators=[
+            MinValueValidator(1),
+            MaxValueValidator(1000),
+        ],
     )
 
     rate_per_gram = models.DecimalField(
@@ -199,7 +259,10 @@ class InvoiceItem(models.Model):
         default=0,
     )
 
-    calculation_snapshot = models.JSONField(default=dict, blank=True)
+    calculation_snapshot = models.JSONField(
+        default=dict,
+        blank=True,
+    )
 
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -207,4 +270,9 @@ class InvoiceItem(models.Model):
         ordering = ['id']
 
     def __str__(self):
-        return f'{self.invoice.invoice_number} - {self.product.name}'
+        product_name = (
+            self.product.name
+            if self.product_id
+            else self.item_name or 'New purchase item'
+        )
+        return f'{self.invoice.invoice_number} - {product_name}'

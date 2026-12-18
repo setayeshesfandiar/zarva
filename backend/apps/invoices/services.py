@@ -5,17 +5,19 @@ from decimal import Decimal, ROUND_HALF_UP
 from django.db import models, transaction
 from django.utils import timezone
 
-from .models import Invoice
+from apps.shops.models import Shop
 from apps.inventory.models import InventoryItem, InventoryMovement
 from apps.payments.models import Payment, PartyLedgerEntry
 
+from .models import Invoice
 
-TWO_PLACES = Decimal('0.01')
-THREE_PLACES = Decimal('0.001')
+
+TWO_PLACES = Decimal("0.01")
+THREE_PLACES = Decimal("0.001")
 
 
 def money(value):
-    return Decimal(value).quantize(
+    return Decimal(str(value)).quantize(
         TWO_PLACES,
         rounding=ROUND_HALF_UP,
     )
@@ -36,35 +38,34 @@ def calculate_line(
     rate = Decimal(str(rate_per_gram))
     rate_karat = Decimal(str(rate_karat))
 
-    rate_purity = rate_karat * Decimal('1000') / Decimal('24')
+    rate_purity = rate_karat * Decimal("1000") / Decimal("24")
+
+    if rate_purity <= 0:
+        raise ValueError("عیار مبنای قیمت معتبر نیست.")
 
     base_amount = money(
         weight * rate * purity / rate_purity
     )
 
     if invoice_type == Invoice.InvoiceType.PURCHASE:
-        wage_amount = Decimal('0.00')
-        profit_amount = Decimal('0.00')
-        tax_amount = Decimal('0.00')
-
         return {
-            'base_amount': base_amount,
-            'wage_amount': wage_amount,
-            'profit_amount': profit_amount,
-            'tax_amount': tax_amount,
-            'total_amount': base_amount,
+            "base_amount": base_amount,
+            "wage_amount": Decimal("0.00"),
+            "profit_amount": Decimal("0.00"),
+            "tax_amount": Decimal("0.00"),
+            "total_amount": base_amount,
         }
 
     wage_amount = money(
-        base_amount * Decimal(str(wage_percent)) / Decimal('100')
+        base_amount * Decimal(str(wage_percent)) / Decimal("100")
     )
 
     profit_amount = money(
-        base_amount * Decimal(str(profit_percent)) / Decimal('100')
+        base_amount * Decimal(str(profit_percent)) / Decimal("100")
     )
 
     tax_amount = money(
-        wage_amount * Decimal(str(tax_percent)) / Decimal('100')
+        wage_amount * Decimal(str(tax_percent)) / Decimal("100")
     )
 
     total_amount = money(
@@ -72,11 +73,11 @@ def calculate_line(
     )
 
     return {
-        'base_amount': base_amount,
-        'wage_amount': wage_amount,
-        'profit_amount': profit_amount,
-        'tax_amount': tax_amount,
-        'total_amount': total_amount,
+        "base_amount": base_amount,
+        "wage_amount": wage_amount,
+        "profit_amount": profit_amount,
+        "tax_amount": tax_amount,
+        "total_amount": total_amount,
     }
 
 
@@ -84,22 +85,28 @@ def recalculate_invoice(invoice):
     items = list(invoice.items.all())
 
     if not items:
-        raise ValueError(
-            'فاکتور باید حداقل یک ردیف داشته باشد.'
-        )
+        raise ValueError("فاکتور باید حداقل یک ردیف داشته باشد.")
 
-    subtotal = Decimal('0')
-    wage_total = Decimal('0')
-    profit_total = Decimal('0')
-    tax_total = Decimal('0')
-    total_amount = Decimal('0')
-
-    for item in items:
-        subtotal += item.base_amount
-        wage_total += item.wage_amount
-        profit_total += item.profit_amount
-        tax_total += item.tax_amount
-        total_amount += item.total_amount
+    subtotal = sum(
+        (item.base_amount for item in items),
+        Decimal("0.00"),
+    )
+    wage_total = sum(
+        (item.wage_amount for item in items),
+        Decimal("0.00"),
+    )
+    profit_total = sum(
+        (item.profit_amount for item in items),
+        Decimal("0.00"),
+    )
+    tax_total = sum(
+        (item.tax_amount for item in items),
+        Decimal("0.00"),
+    )
+    total_amount = sum(
+        (item.total_amount for item in items),
+        Decimal("0.00"),
+    )
 
     invoice.subtotal = money(subtotal)
     invoice.wage_total = money(wage_total)
@@ -108,227 +115,288 @@ def recalculate_invoice(invoice):
     invoice.total_amount = money(total_amount)
 
     invoice.save(update_fields=[
-        'subtotal',
-        'wage_total',
-        'profit_total',
-        'tax_total',
-        'total_amount',
-        'updated_at',
+        "subtotal",
+        "wage_total",
+        "profit_total",
+        "tax_total",
+        "total_amount",
+        "updated_at",
     ])
 
     return invoice
 
 
 def aggregate_item_quantities(items):
-    """
-    مجموع تعداد هر محصول را محاسبه می‌کند.
-    برای جلوگیری از خطا در فاکتورهایی که یک محصول
-    در چند ردیف تکرار شده است.
-    """
     quantities = defaultdict(int)
 
     for item in items:
-        quantities[item.product_id] += item.quantity
+        if item.product_id:
+            quantities[item.product_id] += item.quantity
 
     return quantities
 
 
+def aggregate_item_weights(items):
+    weights = defaultdict(lambda: Decimal("0.000"))
+
+    for item in items:
+        if item.product_id:
+            weights[item.product_id] += Decimal(
+                str(item.weight_grams)
+            )
+
+    return weights
+
+
+def get_product_stock(product, shop_id):
+    stock = InventoryMovement.objects.filter(
+        product=product,
+        shop_id=shop_id,
+    ).aggregate(
+        quantity=models.Sum("quantity_change"),
+        weight=models.Sum("weight_change_grams"),
+    )
+
+    return (
+        stock["quantity"] or 0,
+        stock["weight"] or Decimal("0.000"),
+    )
+
+
+def _get_locked_shop(shop_id):
+    shop = (
+        Shop.objects
+        .select_for_update()
+        .filter(id=shop_id)
+        .first()
+    )
+
+    if not shop:
+        raise ValueError("فروشگاه معتبر نیست.")
+
+    return shop
+
+
+def _validate_invoice_party(invoice):
+    if invoice.party_id and invoice.party.shop_id != invoice.shop_id:
+        raise ValueError("طرف حساب متعلق به این فروشگاه نیست.")
+
+
 def create_invoice_ledger_entries(invoice):
-    """
-    ثبت بدهکاری و بستانکاری فاکتور در دفتر حساب طرف حساب.
-
-    مثبت = طرف حساب به مغازه بدهکار است.
-    منفی = مغازه به طرف حساب بدهکار است.
-
-    وزن هر ردیف، وزن کل همان ردیف است؛
-    بنابراین در quantity ضرب نمی‌شود.
-    """
     if invoice.party is None:
         return
 
     if invoice.ledger_entries.exists():
         raise ValueError(
-            'برای این فاکتور قبلاً سند حسابداری ثبت شده است.'
+            "برای این فاکتور قبلاً سند حسابداری ثبت شده است."
         )
 
-    if invoice.invoice_type == Invoice.InvoiceType.SALE:
-        sign = Decimal('1')
-    else:
-        sign = Decimal('-1')
+    # فروش: مشتری به مغازه بدهکار است.
+    # خرید: مغازه به فروشنده بدهکار است.
+    sign = (
+        Decimal("1")
+        if invoice.invoice_type == Invoice.InvoiceType.SALE
+        else Decimal("-1")
+    )
 
     money_delta = money(
         Decimal(str(invoice.total_amount)) * sign
     )
 
+    # در خرید و فروش عادی فقط بدهی پولی ثبت می‌شود.
+    # وزن معامله در ردیف فاکتور و گردش انبار نگهداری می‌شود.
     PartyLedgerEntry.objects.create(
-        payment=None,
         invoice=invoice,
-        reversal_of=None,
         entry_type=PartyLedgerEntry.EntryType.INVOICE,
-        component_key='MONEY',
+        component_key="MONEY",
         shop=invoice.shop,
         party=invoice.party,
-        direction='',
         method=Payment.Method.MONEY,
         amount_money=abs(money_delta),
-        gold_weight_grams=None,
-        gold_purity=None,
         money_delta=money_delta,
-        gold_weight_delta=Decimal('0.000'),
-        description=f'ثبت فاکتور {invoice.invoice_number}',
+        gold_weight_delta=Decimal("0.000"),
+        description=f"ثبت فاکتور {invoice.invoice_number}",
     )
-
-    weights_by_purity = defaultdict(
-        lambda: Decimal('0.000')
-    )
-
-    for item in invoice.items.all():
-        weights_by_purity[item.purity] += Decimal(
-            str(item.weight_grams)
-        )
-
-    for purity, total_weight in weights_by_purity.items():
-        gold_delta = total_weight.quantize(
-            THREE_PLACES,
-            rounding=ROUND_HALF_UP,
-        ) * sign
-
-        PartyLedgerEntry.objects.create(
-            payment=None,
-            invoice=invoice,
-            reversal_of=None,
-            entry_type=PartyLedgerEntry.EntryType.INVOICE,
-            component_key=f'GOLD_{purity}',
-            shop=invoice.shop,
-            party=invoice.party,
-            direction='',
-            method=Payment.Method.GOLD,
-            amount_money=None,
-            gold_weight_grams=abs(gold_delta),
-            gold_purity=purity,
-            money_delta=Decimal('0.00'),
-            gold_weight_delta=gold_delta,
-            description=(
-                f'ثبت وزن طلای فاکتور {invoice.invoice_number}'
-                f' - عیار {purity}'
-            ),
-        )
 
 
 def reverse_invoice_ledger_entries(invoice):
-    """
-    ایجاد سندهای معکوس برای تمام سندهای حسابداری فاکتور.
-    سند اصلی حذف یا ویرایش نمی‌شود.
-    """
     if invoice.party is None:
         return
 
     original_entries = list(
         invoice.ledger_entries.filter(
             entry_type=PartyLedgerEntry.EntryType.INVOICE
-        ).order_by('id')
+        ).order_by("id")
     )
 
     if not original_entries:
         raise ValueError(
-            'برای این فاکتور سند حسابداری پیدا نشد؛ '
-            'ابطال آن نیازمند بررسی سوابق است.'
+            "سند حسابداری این فاکتور پیدا نشد؛ "
+            "برای ابطال باید سوابق بررسی شوند."
         )
 
     for entry in original_entries:
-        if hasattr(entry, 'reversal_entry'):
+        if PartyLedgerEntry.objects.filter(
+            reversal_of=entry
+        ).exists():
             raise ValueError(
-                'برای یکی از سندهای این فاکتور قبلاً سند معکوس ثبت شده است.'
+                "یکی از سندهای این فاکتور قبلاً معکوس شده است."
             )
 
         PartyLedgerEntry.objects.create(
-            payment=None,
-            invoice=None,
             reversal_of=entry,
             entry_type=PartyLedgerEntry.EntryType.REVERSAL,
             component_key=entry.component_key,
             shop=entry.shop,
             party=entry.party,
-            direction='',
             method=entry.method,
             amount_money=entry.amount_money,
             gold_weight_grams=entry.gold_weight_grams,
             gold_purity=entry.gold_purity,
             money_delta=-entry.money_delta,
             gold_weight_delta=-entry.gold_weight_delta,
-            description=f'ابطال فاکتور {invoice.invoice_number}',
+            description=f"ابطال فاکتور {invoice.invoice_number}",
         )
 
 
-@transaction.atomic
-def finalize_invoice(invoice_id, user):
-    invoice = (
-        Invoice.objects
-        .select_for_update()
-        .get(id=invoice_id, shop_id=user.shop_id)
-    )
+def _create_purchase_product(invoice, item):
+    if item.product_id:
+        product = item.product
 
-    if invoice.status != Invoice.Status.DRAFT:
+        if product.shop_id != invoice.shop_id:
+            raise ValueError(
+                "محصول متعلق به این فروشگاه نیست."
+            )
+
+        if not product.is_active:
+            raise ValueError(
+                f"محصول «{product.name}» غیرفعال است."
+            )
+
+        if product.purity != item.purity:
+            raise ValueError(
+                f"عیار محصول «{product.name}» با عیار ردیف خرید یکسان نیست."
+            )
+
+        if product.ownership_type != item.ownership_type:
+            raise ValueError(
+                f"نوع مالکیت محصول «{product.name}» با ردیف خرید یکسان نیست."
+            )
+
+        return product
+
+    if item.ownership_type == InventoryItem.OwnershipType.CONSIGNED:
+        if not item.owner_party_id:
+            raise ValueError(
+                "برای کالای امانی، مالک کالا باید مشخص شود."
+            )
+
+        if item.owner_party.shop_id != invoice.shop_id:
+            raise ValueError(
+                "مالک کالای امانی متعلق به این فروشگاه نیست."
+            )
+
+    elif item.owner_party_id:
         raise ValueError(
-            'فقط فاکتور پیش‌نویس قابل نهایی‌سازی است.'
+            "برای کالای متعلق به مغازه نباید مالک امانی ثبت شود."
         )
 
-    items = list(
-        invoice.items.select_related('product').order_by('product_id')
+    product_name = str(item.item_name or "").strip()
+
+    if not product_name:
+        raise ValueError(
+            "نام کالا برای ساخت محصول انبار الزامی است."
+        )
+
+    product = InventoryItem.objects.create(
+        shop=invoice.shop,
+        name=product_name,
+        category=item.category,
+        purity=item.purity,
+        weight_grams=item.weight_grams,
+        quantity=item.quantity,
+        ownership_type=item.ownership_type,
+        owner_party=item.owner_party,
+        description=item.description,
     )
 
-    if not items:
-        raise ValueError('فاکتور فاقد ردیف است.')
+    item.product = product
+    item.save(update_fields=["product"])
 
+    return product
+
+
+def _lock_invoice_products(invoice, items):
     product_ids = sorted({
-        item.product_id for item in items
+        item.product_id
+        for item in items
+        if item.product_id
     })
 
     products = {
         product.id: product
-        for product in InventoryItem.objects
-        .select_for_update()
-        .filter(
-            id__in=product_ids,
-            shop_id=invoice.shop_id
+        for product in (
+            InventoryItem.objects
+            .select_for_update()
+            .filter(
+                id__in=product_ids,
+                shop_id=invoice.shop_id,
+            )
+            .order_by("id")
         )
     }
 
     if len(products) != len(product_ids):
         raise ValueError(
-            'یکی از محصولات متعلق به فروشگاه نیست.'
+            "یکی از محصولات فاکتور متعلق به این فروشگاه نیست."
         )
 
-    quantities_by_product = aggregate_item_quantities(items)
+    return products
 
-    if invoice.invoice_type == Invoice.InvoiceType.SALE:
-        for product_id, required_quantity in quantities_by_product.items():
-            product = products[product_id]
 
-            current_quantity = (
-                InventoryMovement.objects
-                .filter(product=product)
-                .aggregate(
-                    total=models.Sum('quantity_change')
-                )['total'] or 0
+def _create_invoice_movements(invoice, items, products, user):
+    for item in items:
+        product = products.get(item.product_id)
+
+        if product is None:
+            raise ValueError(
+                "محصول یکی از ردیف‌های فاکتور پیدا نشد."
             )
 
-            if current_quantity < required_quantity:
+        if product.shop_id != invoice.shop_id:
+            raise ValueError(
+                "محصول متعلق به این فروشگاه نیست."
+            )
+
+        if not product.is_active:
+            raise ValueError(
+                f"محصول «{product.name}» غیرفعال است."
+            )
+
+        if product.purity != item.purity:
+            raise ValueError(
+                f"عیار ردیف فاکتور برای محصول «{product.name}» "
+                "با عیار فعلی محصول یکسان نیست."
+            )
+
+        if invoice.invoice_type == Invoice.InvoiceType.SALE:
+            if (
+                product.ownership_type
+                == InventoryItem.OwnershipType.CONSIGNED
+            ):
                 raise ValueError(
-                    f'موجودی محصول «{product.name}» کافی نیست.'
+                    f"فروش کالای امانی «{product.name}» "
+                    "تا زمان تسویه با مالک مجاز نیست."
                 )
 
-    for item in items:
-        product = products[item.product_id]
-
-        if invoice.invoice_type == Invoice.InvoiceType.PURCHASE:
-            quantity_change = item.quantity
-            weight_change = item.weight_grams
-            movement_type = InventoryMovement.MovementType.PURCHASE
-        else:
             quantity_change = -item.quantity
             weight_change = -item.weight_grams
             movement_type = InventoryMovement.MovementType.SALE
+
+        else:
+            quantity_change = item.quantity
+            weight_change = item.weight_grams
+            movement_type = InventoryMovement.MovementType.PURCHASE
 
         InventoryMovement.objects.create(
             shop=invoice.shop,
@@ -336,12 +404,97 @@ def finalize_invoice(invoice_id, user):
             movement_type=movement_type,
             quantity_change=quantity_change,
             weight_change_grams=weight_change,
-            reason=f'Invoice {invoice.invoice_number}',
+            reason=f"Invoice {invoice.invoice_number}",
             party=invoice.party,
-            source_type='INVOICE',
+            source_type="INVOICE",
             source_id=invoice.id,
             created_by=user,
         )
+
+
+@transaction.atomic
+def finalize_invoice(invoice_id, user):
+    if not user.shop_id:
+        raise ValueError("کاربر به فروشگاه متصل نیست.")
+
+    _get_locked_shop(user.shop_id)
+
+    invoice = (
+        Invoice.objects
+        .select_for_update(of=("self",))
+        .select_related("shop", "party")
+        .filter(
+            id=invoice_id,
+            shop_id=user.shop_id,
+        )
+        .first()
+    )
+
+    if not invoice:
+        raise Invoice.DoesNotExist("فاکتور موردنظر پیدا نشد.")
+
+    if invoice.status != Invoice.Status.DRAFT:
+        raise ValueError(
+            "فقط فاکتور پیش‌نویس قابل نهایی‌سازی است."
+        )
+
+    _validate_invoice_party(invoice)
+
+    items = list(
+        invoice.items.select_related(
+            "product",
+            "owner_party",
+        ).order_by("id")
+    )
+
+    if not items:
+        raise ValueError("فاکتور فاقد ردیف است.")
+
+    if invoice.invoice_type == Invoice.InvoiceType.PURCHASE:
+        for item in items:
+            _create_purchase_product(invoice, item)
+
+    elif any(not item.product_id for item in items):
+        raise ValueError(
+            "تمام ردیف‌های فاکتور فروش باید محصول انبار داشته باشند."
+        )
+
+    products = _lock_invoice_products(invoice, items)
+
+    if invoice.invoice_type == Invoice.InvoiceType.SALE:
+        quantities = aggregate_item_quantities(items)
+        weights = aggregate_item_weights(items)
+
+        for product_id, required_quantity in quantities.items():
+            product = products[product_id]
+
+            current_quantity, current_weight = get_product_stock(
+                product,
+                invoice.shop_id,
+            )
+
+            required_weight = weights[product_id]
+
+            if current_quantity < required_quantity:
+                raise ValueError(
+                    f"موجودی تعدادی محصول «{product.name}» کافی نیست. "
+                    f"موجودی: {current_quantity}، "
+                    f"موردنیاز: {required_quantity}"
+                )
+
+            if current_weight < required_weight:
+                raise ValueError(
+                    f"وزن موجودی محصول «{product.name}» کافی نیست. "
+                    f"موجودی: {current_weight} گرم، "
+                    f"موردنیاز: {required_weight} گرم"
+                )
+
+    _create_invoice_movements(
+        invoice,
+        items,
+        products,
+        user,
+    )
 
     create_invoice_ledger_entries(invoice)
 
@@ -349,9 +502,9 @@ def finalize_invoice(invoice_id, user):
     invoice.finalized_at = timezone.now()
 
     invoice.save(update_fields=[
-        'status',
-        'finalized_at',
-        'updated_at',
+        "status",
+        "finalized_at",
+        "updated_at",
     ])
 
     return invoice
@@ -359,104 +512,103 @@ def finalize_invoice(invoice_id, user):
 
 @transaction.atomic
 def reverse_invoice(invoice_id, user, reason):
+    if not user.shop_id:
+        raise ValueError("کاربر به فروشگاه متصل نیست.")
+
+    reason = str(reason or "").strip()
+
+    if not reason:
+        raise ValueError("علت ابطال فاکتور الزامی است.")
+
+    _get_locked_shop(user.shop_id)
+
     invoice = (
         Invoice.objects
-        .select_for_update()
-        .get(id=invoice_id, shop_id=user.shop_id)
+        .select_for_update(of=("self",))
+        .select_related("shop", "party")
+        .filter(
+            id=invoice_id,
+            shop_id=user.shop_id,
+        )
+        .first()
     )
+
+    if not invoice:
+        raise Invoice.DoesNotExist("فاکتور موردنظر پیدا نشد.")
 
     if invoice.status != Invoice.Status.FINALIZED:
         raise ValueError(
-            'فقط فاکتور نهایی‌شده قابل ابطال است.'
+            "فقط فاکتور نهایی‌شده قابل ابطال است."
         )
 
-    # بررسی پرداخت‌های متصل به فاکتور
-    # قفل پرداخت‌ها برای جلوگیری از عملیات هم‌زمان
     linked_payments = list(
         Payment.objects
         .select_for_update()
-        .filter(invoice=invoice)
-        .order_by('id')
+        .filter(
+            invoice=invoice,
+            shop_id=invoice.shop_id,
+        ).order_by("id")
     )
 
     for payment in linked_payments:
-
-        # دریافت و قفل اسناد اصلی پرداخت
         payment_entries = list(
             PartyLedgerEntry.objects
             .select_for_update()
             .filter(
                 payment=payment,
-                entry_type=PartyLedgerEntry.EntryType.PAYMENT
-            )
-            .order_by('id')
+                entry_type=PartyLedgerEntry.EntryType.PAYMENT,
+            ).order_by("id")
         )
 
         if not payment_entries:
             raise ValueError(
-                f'برای پرداخت شماره {payment.id} سند حسابداری پیدا نشد.'
+                f"سند حسابداری پرداخت شماره {payment.id} پیدا نشد."
             )
 
-        # بررسی برگشت هر سند بدون JOIN قفل‌شونده
         for entry in payment_entries:
-            is_reversed = PartyLedgerEntry.objects.filter(
+            if not PartyLedgerEntry.objects.filter(
                 reversal_of=entry
-            ).exists()
-
-            if not is_reversed:
+            ).exists():
                 raise ValueError(
-                    'این فاکتور پرداخت برگشت‌نخورده دارد. '
-                    'ابتدا تمام پرداخت‌های آن را برگشت بزنید.'
+                    "این فاکتور پرداخت برگشت‌نخورده دارد. "
+                    "ابتدا تمام پرداخت‌های مرتبط را برگشت بزنید."
                 )
 
     items = list(
-        invoice.items.select_related('product').order_by('product_id')
+        invoice.items.select_related("product").order_by("id")
     )
 
-    product_ids = sorted({
-        item.product_id for item in items
-    })
-
-    products = {
-        product.id: product
-        for product in InventoryItem.objects
-        .select_for_update()
-        .filter(
-            id__in=product_ids,
-            shop_id=invoice.shop_id
-        )
-    }
-
-    if len(products) != len(product_ids):
+    if not items or any(not item.product_id for item in items):
         raise ValueError(
-            'یکی از محصولات فاکتور دیگر متعلق به این فروشگاه نیست.'
+            "اطلاعات محصولات فاکتور کامل نیست و امکان ابطال وجود ندارد."
         )
 
-    quantities_by_product = aggregate_item_quantities(items)
+    products = _lock_invoice_products(invoice, items)
 
-    # بررسی موجودی تجمیعی پیش از ابطال
-    for product_id, total_quantity in quantities_by_product.items():
-        product = products[product_id]
+    quantities = aggregate_item_quantities(items)
+    weights = aggregate_item_weights(items)
 
-        if invoice.invoice_type == Invoice.InvoiceType.SALE:
-            quantity_change = total_quantity
-        else:
-            quantity_change = -total_quantity
+    if invoice.invoice_type == Invoice.InvoiceType.PURCHASE:
+        for product_id, total_quantity in quantities.items():
+            product = products[product_id]
 
-        current_quantity = (
-            InventoryMovement.objects
-            .filter(product=product)
-            .aggregate(
-                total=models.Sum('quantity_change')
-            )['total'] or 0
-        )
-
-        if current_quantity + quantity_change < 0:
-            raise ValueError(
-                f'برای ابطال، موجودی محصول «{product.name}» کافی نیست.'
+            current_quantity, current_weight = get_product_stock(
+                product,
+                invoice.shop_id,
             )
 
-    # ثبت گردش معکوس انبار
+            total_weight = weights[product_id]
+
+            if current_quantity - total_quantity < 0:
+                raise ValueError(
+                    f"موجودی محصول «{product.name}» برای ابطال خرید کافی نیست."
+                )
+
+            if current_weight - total_weight < 0:
+                raise ValueError(
+                    f"وزن موجودی محصول «{product.name}» برای ابطال خرید کافی نیست."
+                )
+
     for item in items:
         product = products[item.product_id]
 
@@ -473,27 +625,122 @@ def reverse_invoice(invoice_id, user, reason):
             movement_type=InventoryMovement.MovementType.REVERSAL,
             quantity_change=quantity_change,
             weight_change_grams=weight_change,
-            reason=f'Reversal of {invoice.invoice_number}: {reason}',
+            reason=f"Reversal of {invoice.invoice_number}: {reason}",
             party=invoice.party,
-            source_type='INVOICE_REVERSAL',
+            source_type="INVOICE_REVERSAL",
             source_id=invoice.id,
             created_by=user,
         )
 
-    # برگرداندن اثر فاکتور در دفتر حساب
     reverse_invoice_ledger_entries(invoice)
 
     invoice.status = Invoice.Status.REVERSED
     invoice.reversed_at = timezone.now()
     invoice.notes = (
-        f'{invoice.notes}\nReversal reason: {reason}'.strip()
+        f"{invoice.notes}\nعلت ابطال: {reason}".strip()
     )
 
     invoice.save(update_fields=[
-        'status',
-        'reversed_at',
-        'notes',
-        'updated_at',
+        "status",
+        "reversed_at",
+        "notes",
+        "updated_at",
     ])
 
     return invoice
+
+
+def get_invoice_settlement(invoice):
+    zero_money = Decimal("0.00")
+    zero_weight = Decimal("0.000")
+
+    entries = (
+        PartyLedgerEntry.objects
+        .filter(
+            payment__invoice=invoice,
+            entry_type=PartyLedgerEntry.EntryType.PAYMENT,
+            reversal_entry__isnull=True,
+        )
+        .values(
+            "direction",
+            "method",
+            "gold_purity",
+            "amount_money",
+            "gold_weight_grams",
+        )
+    )
+
+    received_money = zero_money
+    paid_money = zero_money
+
+    received_gold = defaultdict(lambda: zero_weight)
+    paid_gold = defaultdict(lambda: zero_weight)
+
+    for entry in entries:
+        if entry["method"] == Payment.Method.MONEY:
+            amount = entry["amount_money"] or zero_money
+
+            if entry["direction"] == Payment.Direction.RECEIVED:
+                received_money += amount
+            elif entry["direction"] == Payment.Direction.PAID:
+                paid_money += amount
+
+        elif entry["method"] == Payment.Method.GOLD:
+            purity = entry["gold_purity"]
+            weight = entry["gold_weight_grams"] or zero_weight
+
+            if entry["direction"] == Payment.Direction.RECEIVED:
+                received_gold[purity] += weight
+            elif entry["direction"] == Payment.Direction.PAID:
+                paid_gold[purity] += weight
+
+    if invoice.invoice_type == Invoice.InvoiceType.SALE:
+        settled_money = received_money - paid_money
+    else:
+        settled_money = paid_money - received_money
+
+    total_amount = Decimal(str(invoice.total_amount))
+
+    remaining_money = max(
+        total_amount - settled_money,
+        zero_money,
+    )
+
+    overpaid_money = max(
+        settled_money - total_amount,
+        zero_money,
+    )
+
+    if settled_money <= zero_money:
+        settlement_status = "UNPAID"
+    elif settled_money < total_amount:
+        settlement_status = "PARTIAL"
+    else:
+        settlement_status = "PAID"
+
+    return {
+        "currency": "TOMAN",
+        "total_amount": total_amount,
+        "received_money": received_money,
+        "paid_money": paid_money,
+        "settled_money": settled_money,
+        "remaining_money": remaining_money,
+        "overpaid_money": overpaid_money,
+        "settlement_status": settlement_status,
+        "gold": {
+            "received": [
+                {
+                    "purity": purity,
+                    "weight_grams": weight.quantize(THREE_PLACES),
+                }
+                for purity, weight in sorted(received_gold.items())
+            ],
+            "paid": [
+                {
+                    "purity": purity,
+                    "weight_grams": weight.quantize(THREE_PLACES),
+                }
+                for purity, weight in sorted(paid_gold.items())
+            ],
+        },
+    }

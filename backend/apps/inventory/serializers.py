@@ -134,3 +134,70 @@ class InventoryAdjustmentSerializer(serializers.Serializer):
                 'دلیل اصلاح موجودی الزامی است.'
             )
         return value.strip()
+class InventoryOpeningBalanceSerializer(serializers.Serializer):
+
+    name = serializers.CharField(max_length=150, trim_whitespace=True)
+
+    category = serializers.ChoiceField(
+        choices=InventoryItem.Category.choices
+    )
+
+    purity = serializers.IntegerField(min_value=1, max_value=1000)
+
+    weight_grams = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=3,
+        min_value=Decimal('0.001')
+    )
+
+    quantity = serializers.IntegerField(min_value=1)
+
+    ownership_type = serializers.ChoiceField(
+        choices=InventoryItem.OwnershipType.choices,
+        default=InventoryItem.OwnershipType.SHOP_OWNED
+    )
+
+    owner_party = serializers.IntegerField(
+        min_value=1,
+        required=False,
+        allow_null=True
+    )
+
+    description = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default=''
+    )
+
+    def validate(self, attrs):
+        request = self.context['request']
+        ownership_type = attrs['ownership_type']
+        owner_party_id = attrs.get('owner_party')
+
+        if ownership_type == InventoryItem.OwnershipType.CONSIGNED:
+            if not owner_party_id:
+                raise serializers.ValidationError({
+                    'owner_party': 'برای کالای امانی، مالک باید مشخص شود.'
+                })
+
+            try:
+                owner_party = Party.objects.get(
+                    id=owner_party_id,
+                    shop_id=request.user.shop_id
+                )
+            except Party.DoesNotExist:
+                raise serializers.ValidationError({
+                    'owner_party': 'شخص موردنظر در فروشگاه شما وجود ندارد.'
+                })
+
+            attrs['owner_party'] = owner_party
+
+        elif owner_party_id:
+            raise serializers.ValidationError({
+                'owner_party': 'برای کالای متعلق به فروشگاه، مالک امانی مجاز نیست.'
+            })
+
+        else:
+            attrs['owner_party'] = None
+
+        return attrs

@@ -1,3 +1,4 @@
+
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
@@ -12,6 +13,11 @@ class Payment(models.Model):
     class Method(models.TextChoices):
         MONEY = 'MONEY', 'نقدی'
         GOLD = 'GOLD', 'طلا'
+
+    class PaymentMethod(models.TextChoices):
+        CASH = 'CASH', 'نقدی'
+        CARD = 'CARD', 'کارت‌خوان'
+        BANK_TRANSFER = 'BANK_TRANSFER', 'واریز بانکی'
 
     shop = models.ForeignKey(
         'shops.Shop',
@@ -41,6 +47,13 @@ class Payment(models.Model):
     method = models.CharField(
         max_length=10,
         choices=Method.choices
+    )
+
+    payment_method = models.CharField(
+        max_length=20,
+        choices=PaymentMethod.choices,
+        null=True,
+        blank=True,
     )
 
     amount_money = models.DecimalField(
@@ -125,6 +138,46 @@ class Payment(models.Model):
         return f'{self.direction} - {self.party.full_name}'
 
 
+class PartyOpeningBalance(models.Model):
+
+    shop = models.ForeignKey(
+        'shops.Shop',
+        on_delete=models.PROTECT,
+        related_name='party_opening_balances',
+    )
+
+    party = models.ForeignKey(
+        'parties.Party',
+        on_delete=models.PROTECT,
+        related_name='opening_balances',
+    )
+
+    idempotency_key = models.CharField(max_length=100)
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='created_party_opening_balances',
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['shop', 'party'],
+                name='unique_party_opening_balance_per_shop',
+            ),
+            models.UniqueConstraint(
+                fields=['shop', 'idempotency_key'],
+                name='unique_party_opening_idempotency_per_shop',
+            ),
+        ]
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'Opening balance - {self.party.full_name}'
+
 
 class PartyLedgerEntry(models.Model):
     """
@@ -133,6 +186,7 @@ class PartyLedgerEntry(models.Model):
     PAYMENT: پرداخت یا دریافت پول/طلا
     INVOICE: فاکتور نهایی‌شده
     REVERSAL: سند معکوس یک ردیف قبلی
+    OPENING: مانده اولیه
 
     قرارداد علامت:
     مثبت = طرف حساب به مغازه بدهکار است.
@@ -143,6 +197,7 @@ class PartyLedgerEntry(models.Model):
         PAYMENT = 'PAYMENT', 'Payment'
         INVOICE = 'INVOICE', 'Invoice'
         REVERSAL = 'REVERSAL', 'Reversal'
+        OPENING = 'OPENING', 'Opening Balance'
 
     payment = models.ForeignKey(
         Payment,
@@ -168,14 +223,20 @@ class PartyLedgerEntry(models.Model):
         blank=True,
     )
 
+    opening_balance = models.ForeignKey(
+        PartyOpeningBalance,
+        on_delete=models.PROTECT,
+        related_name='ledger_entries',
+        null=True,
+        blank=True,
+    )
+
     entry_type = models.CharField(
         max_length=10,
         choices=EntryType.choices,
         default=EntryType.PAYMENT,
     )
 
-    # مشخص می‌کند این ردیف مربوط به کدام جزء است:
-    # MONEY ، GOLD_750 ، GOLD_585 و ...
     component_key = models.CharField(
         max_length=20,
         default='MONEY',
@@ -193,7 +254,6 @@ class PartyLedgerEntry(models.Model):
         related_name='ledger_entries',
     )
 
-    # فیلدهای قدیمی برای سازگاری با اطلاعات قبلی
     direction = models.CharField(
         max_length=10,
         choices=Payment.Direction.choices,
@@ -227,7 +287,6 @@ class PartyLedgerEntry(models.Model):
         blank=True,
     )
 
-    # مانده‌های علامت‌دار
     money_delta = models.DecimalField(
         max_digits=18,
         decimal_places=2,
@@ -264,45 +323,60 @@ class PartyLedgerEntry(models.Model):
         ]
 
         constraints = [
-            # هر ردیف دقیقاً یک منبع دارد.
             models.CheckConstraint(
                 condition=(
                     Q(
                         payment__isnull=False,
                         invoice__isnull=True,
                         reversal_of__isnull=True,
+                        opening_balance__isnull=True,
                     )
                     |
                     Q(
                         payment__isnull=True,
                         invoice__isnull=False,
                         reversal_of__isnull=True,
+                        opening_balance__isnull=True,
                     )
                     |
                     Q(
                         payment__isnull=True,
                         invoice__isnull=True,
                         reversal_of__isnull=False,
+                        opening_balance__isnull=True,
+                    )
+                    |
+                    Q(
+                        payment__isnull=True,
+                        invoice__isnull=True,
+                        reversal_of__isnull=True,
+                        opening_balance__isnull=False,
                     )
                 ),
                 name='ledger_exactly_one_source',
             ),
 
-            # هر جزء از هر پرداخت فقط یک بار ثبت می‌شود.
             models.UniqueConstraint(
                 fields=['payment', 'component_key'],
                 condition=Q(payment__isnull=False),
                 name='unique_ledger_payment_component',
             ),
 
-            # هر جزء از هر فاکتور فقط یک بار ثبت می‌شود.
             models.UniqueConstraint(
                 fields=['invoice', 'component_key'],
                 condition=Q(invoice__isnull=False),
                 name='unique_ledger_invoice_component',
             ),
+
+            models.UniqueConstraint(
+                fields=['opening_balance', 'component_key'],
+                condition=Q(opening_balance__isnull=False),
+                name='unique_ledger_opening_component',
+            ),
         ]
 
     def __str__(self):
-        return f'{self.party.full_name} - {self.entry_type} - {self.component_key}'
-    
+        return (
+            f'{self.party.full_name} - '
+            f'{self.entry_type} - {self.component_key}'
+        )
