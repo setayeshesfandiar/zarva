@@ -182,10 +182,10 @@ class InvoiceTestBase(TestCase):
             wage_percent='10.00' if is_sale else '0.00',
             wage_amount='4250000.00' if is_sale else '0.00',
             profit_percent='7.00' if is_sale else '0.00',
-            profit_amount='2975000.00' if is_sale else '0.00',
+            profit_amount='3272500.00' if is_sale else '0.00',
             tax_percent='3.00' if is_sale else '0.00',
-            tax_amount='127500.00' if is_sale else '0.00',
-            total_amount='49852500.00' if is_sale else '42500000.00',
+            tax_amount='225675.00' if is_sale else '0.00',
+            total_amount='50248175.00' if is_sale else '42500000.00',
         )
 
         return invoice
@@ -244,7 +244,7 @@ class InvoiceFinalizeIntegrationTests(InvoiceTestBase):
 
         self.assertEqual(
             money_entry.money_delta,
-            Decimal('49852500.00'),
+            Decimal('50248175.00'),
         )
 
         self.assertEqual(
@@ -617,14 +617,14 @@ class InvoiceSettlementIntegrationTests(InvoiceTestBase):
 
         self.create_linked_payment(
             invoice,
-            amount_money=Decimal('49852500.00'),
+            amount_money=Decimal('50248175.00'),
         )
 
         settlement = get_invoice_settlement(invoice)
 
         self.assertEqual(
             settlement['settled_money'],
-            Decimal('49852500.00'),
+            Decimal('50248175.00'),
         )
 
         self.assertEqual(
@@ -673,7 +673,7 @@ class InvoiceSettlementIntegrationTests(InvoiceTestBase):
 
         self.assertEqual(
             settlement_after['remaining_money'],
-            Decimal('49852500.00'),
+            Decimal('50248175.00'),
         )
 
         self.assertEqual(
@@ -702,7 +702,7 @@ class InvoiceSettlementIntegrationTests(InvoiceTestBase):
 
         self.assertEqual(
             settlement['remaining_money'],
-            Decimal('49852500.00'),
+            Decimal('50248175.00'),
         )
 
         self.assertEqual(
