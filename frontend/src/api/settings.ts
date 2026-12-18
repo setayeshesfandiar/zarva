@@ -1,4 +1,5 @@
-import { USE_MOCK } from "./config";
+import { api } from "./client";
+import { USE_MOCK_SETTING as USE_MOCK } from "./config";
 
 // فیلدها از جدول Shop در ERD
 export interface ShopSettings {
@@ -37,10 +38,23 @@ export function defaultWage(): string {
   return s ? s.default_wage_percent : "7";
 }
 
+interface PricingSettingsApi {
+  default_karat: number;
+  default_wage_percent: string;
+}
+
 export async function getSettings(): Promise<ShopSettings> {
   if (!USE_MOCK) {
-    // در API_CONTRACT هنوز Endpoint تنظیمات مغازه تعریف نشده
-    throw new Error("SETTINGS_NOT_READY");
+    const p = await api<PricingSettingsApi>("/pricing/settings/");
+    // اطلاعات مغازه هنوز endpoint ندارد و فقط در مرورگر ذخیره می‌شود
+    const local = readStored() ?? SEED;
+    const merged: ShopSettings = {
+      ...local,
+      default_carat: p.default_karat,
+      default_wage_percent: p.default_wage_percent,
+    };
+    localStorage.setItem(KEY, JSON.stringify(merged));
+    return merged;
   }
   const s = readStored();
   return s ? s : SEED;
@@ -48,7 +62,15 @@ export async function getSettings(): Promise<ShopSettings> {
 
 export async function saveSettings(s: ShopSettings): Promise<void> {
   if (!USE_MOCK) {
-    throw new Error("SETTINGS_NOT_READY");
+    await api("/pricing/settings/", {
+      method: "PATCH",
+      body: JSON.stringify({
+        default_karat: s.default_carat,
+        default_wage_percent: s.default_wage_percent,
+      }),
+    });
+    localStorage.setItem(KEY, JSON.stringify(s));
+    return;
   }
   await new Promise((r) => setTimeout(r, 400));
   localStorage.setItem(KEY, JSON.stringify(s));
