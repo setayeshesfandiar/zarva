@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import Decimal from "decimal.js";
+import { USE_MOCK } from "../api/config";
 import { listInvoices, type Invoice } from "../api/invoices";
 import { listTodayPayments, type Payment } from "../api/payments";
 import { listInventory, type InventoryItem } from "../api/inventory";
@@ -47,26 +48,26 @@ function sum(list: string[]): Decimal {
 // دریافت و پرداخت = پرداخت‌های ثبت‌شده + مبلغی که هنگام خود فاکتور تسویه شده
 function buildSnapshot(
   invoices: Invoice[],
-  payments: Payment[],
-  items: InventoryItem[]
+  payments: Payment[]
 ): ClosingSnapshot {
   const todays = invoices.filter((i) => isToday(i.created_at));
   const sales = todays.filter((i) => i.kind === "SALE");
   const buys = todays.filter((i) => i.kind === "PURCHASE");
 
   const todayPays = payments.filter((p) => isToday(p.created_at));
+  // In live mode invoice.paid_amount already aggregates linked payments.
+  // Adding it to the payments list would count the same transaction twice.
+  const invoiceReceived = USE_MOCK ? sum(sales.map((i) => i.received_toman)) : new Decimal(0);
+  const invoicePaid = USE_MOCK ? sum(buys.map((i) => i.received_toman)) : new Decimal(0);
   const received = sum(
     todayPays.filter((p) => p.direction === "RECEIVED").map((p) => p.amount_toman)
-  ).plus(sum(sales.map((i) => i.received_toman)));
+  ).plus(invoiceReceived);
   const paid = sum(
     todayPays.filter((p) => p.direction === "PAID").map((p) => p.amount_toman)
-  ).plus(sum(buys.map((i) => i.received_toman)));
+  ).plus(invoicePaid);
 
   const goldIn = sum(buys.map((i) => i.weight ?? "0"));
   const goldOut = sum(sales.map((i) => i.weight ?? "0"));
-
-  // هشدار: تعداد خریدهای امروز با قطعه‌های تازه‌ثبت‌شده‌ی موجودی یکی باشد
-  const newItems = items.filter((i) => isToday(i.created_at)).length;
 
   return {
     purchase_count: buys.length,
@@ -77,7 +78,7 @@ function buildSnapshot(
     paid_total: paid.toString(),
     rial_turnover: received.minus(paid).toString(),
     gold_turnover: goldIn.minus(goldOut).toString(),
-    discrepancy: buys.length !== newItems,
+    discrepancy: null,
   };
 }
 
@@ -126,7 +127,7 @@ export default function DailyClosingPage() {
 
   let live: ClosingSnapshot | null = null;
   if (invoices && payments && items) {
-    live = buildSnapshot(invoices, payments, items);
+    live = buildSnapshot(invoices, payments);
   }
 
   // آخرین نسخه‌ی امروز؛ اگر «بسته‌شده» باشد یعنی روز الان بسته است
@@ -274,16 +275,20 @@ export default function DailyClosingPage() {
         <div className="bg-white rounded-2xl px-6 py-5 shadow-card">
           <div className="text-[13px] text-muted">اختلاف‌های احتمالی</div>
           <div className="mt-2.5">
-            {view && view.discrepancy ? (
+            {view?.discrepancy === true ? (
               <Badge tone="warning">اختلاف دارد</Badge>
-            ) : (
+            ) : view?.discrepancy === false ? (
               <Badge tone="success">بدون اختلاف</Badge>
+            ) : (
+              <Badge tone="neutral">بررسی‌نشده</Badge>
             )}
           </div>
           <div className="mt-2.5 text-[13px] text-muted">
-            {view && view.discrepancy
-              ? "تعداد خریدهای امروز با قطعه‌های ثبت‌شده در موجودی هم‌خوان نیست. پیش از بستن روز بررسی کنید."
-              : "موجودی با ثبت‌های امروز هم‌خوان است."}
+            {view?.discrepancy === true
+              ? "مغایرتی در اطلاعات ثبت‌شده شناسایی شده است. پیش از بستن روز بررسی کنید."
+              : view?.discrepancy === false
+                ? "موجودی با ثبت‌های امروز هم‌خوان است."
+                : "سامانه هنوز کنترل خودکار مغایرت را انجام نمی‌دهد؛ موجودی را پیش از بستن روز دستی بررسی کنید."}
           </div>
         </div>
       </section>
