@@ -133,6 +133,8 @@ class InvoiceItem(models.Model):
         USED_GOLD = 'USED_GOLD', 'Used Gold'
         BROKEN_GOLD = 'BROKEN_GOLD', 'Broken Gold'
         BULLION = 'BULLION', 'Bullion'
+        MELTED_GOLD = 'MELTED_GOLD', 'Melted Gold'
+        COIN = 'COIN', 'Coin'
         OTHER = 'OTHER', 'Other'
 
     class OwnershipType(models.TextChoices):
