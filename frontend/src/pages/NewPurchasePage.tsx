@@ -156,6 +156,11 @@ export default function NewPurchasePage() {
             شماره فاکتور: {done.invoice_number} · جمع کل:{" "}
             {formatToman(done.grand_total_toman)} تومان
           </p>
+          {done.paymentWarning && (
+            <div className="mt-3 rounded-xl bg-[#F3E6C8] text-[#6B4E12] p-3 text-sm">
+              فاکتور ثبت و نهایی شد، اما ثبت پرداخت از سرور تأیید نشد. قبل از ثبت دوباره، وضعیت تسویهٔ همین فاکتور را بررسی کنید.
+            </div>
+          )}
           <div className="mt-4 flex gap-3">
             <Link to="/invoices" className={btnSecondary}>
               مشاهده فاکتورها
