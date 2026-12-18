@@ -1,14 +1,14 @@
 import { api } from "./client";
-import { USE_MOCK } from "./config";
+import { USE_MOCK_PURCHASES as USE_MOCK } from "./config";
 import { mockAddItem } from "./inventory";
 
-// مقدارهای دقیق category باید با بک‌اند هماهنگ شود (قرارداد فقط NEW_GOLD و USED_GOLD را نشان می‌دهد)
+// مقادیر فعلی بک‌اند. MELTED_GOLD و COIN بعد از اضافه شدن در بک‌اند برمی‌گردند
 export const CATEGORIES = [
   { value: "NEW_GOLD", label: "طلای نو" },
   { value: "USED_GOLD", label: "طلای دست دوم" },
   { value: "BROKEN_GOLD", label: "طلای شکسته" },
-  { value: "MELTED_GOLD", label: "طلای آب‌شده" },
-  { value: "COIN", label: "سکه" },
+  { value: "BULLION", label: "شمش" },
+  { value: "OTHER", label: "سایر" },
 ];
 
 export interface PurchaseInput {
@@ -29,6 +29,20 @@ export interface PurchaseResult {
   invoice_number: string;
   grand_total_toman: string;
 }
+
+interface InvoiceApi {
+  id: number;
+  invoice_number: string;
+  total_amount: string;
+}
+
+// پیشرفت هر ثبت. تلاش دوباره با همان کلید، مراحل انجام‌شده را تکرار نمی‌کند
+interface Progress {
+  productId?: number;
+  invoiceId?: number;
+  result?: PurchaseResult;
+}
+const progress = new Map<string, Progress>();
 
 export async function createPurchase(input: PurchaseInput): Promise<PurchaseResult> {
   if (USE_MOCK) {
@@ -60,50 +74,67 @@ export async function createPurchase(input: PurchaseInput): Promise<PurchaseResu
     return result;
   }
 
-  const today = new Date().toISOString().slice(0, 10);
-  const purity = Math.round((input.carat * 1000) / 24);
+    const p = progress.get(input.idempotencyKey) ?? {};
+      progress.set(input.idempotencyKey, p);
 
-  const draft = await api<{ id: number }>("/purchases/", {
-    method: "POST",
-    body: JSON.stringify({
-      party_id: input.partyId,
-      invoice_date: today,
-      items: [
-        {
-          description: input.categoryLabel,
-          category: input.category,
-          purity: purity,
-          weight_grams: input.weight,
-          quantity: 1,
-          gold_price_per_gram_toman: input.goldPrice,
-          reference_purity: 750,
-          ownership_type: "SHOP_OWNED",
-        },
-      ],
-      notes: "",
-    }),
-  });
+      if (p.productId === undefined) {
+        const product = await api<{ id: number }>("/products/", {
+          method: "POST",
+          body: JSON.stringify({
+            name: input.categoryLabel,
+            category: input.category,
+            purity: input.carat,
+            weight_grams: input.weight,
+            quantity: 1,
+            ownership_type: "SHOP_OWNED",
+          }),
+        });
+        p.productId = product.id;
+      }
 
-  const done = await api<PurchaseResult>("/purchases/" + draft.id + "/finalize/", {
-    method: "POST",
-    headers: { "Idempotency-Key": input.idempotencyKey + "-finalize" },
-    body: JSON.stringify({ confirm: true }),
-  });
+      if (p.invoiceId === undefined) {
+        const draft = await api<InvoiceApi>("/invoices/", {
+          method: "POST",
+          body: JSON.stringify({
+            invoice_type: "PURCHASE",
+            party_id: input.partyId,
+            items: [
+              {
+                product_id: p.productId,
+                quantity: 1,
+                weight_grams: input.weight,
+                purity: input.carat,
+              },
+            ],
+          }),
+        });
+        p.invoiceId = draft.id;
+      }
 
-  if (Number(input.paid) > 0) {
-    await api("/payments/", {
-      method: "POST",
-      headers: { "Idempotency-Key": input.idempotencyKey + "-payment" },
-      body: JSON.stringify({
-        party_id: input.partyId,
-        invoice_id: draft.id,
-        payment_type: "MONEY",
-        direction: "PAID",
-        amount_toman: input.paid,
-        payment_method: "CASH",
-        payment_date: today,
-      }),
-    });
-  }
-  return done;
+      if (p.result === undefined) {
+        const done = await api<InvoiceApi>("/invoices/" + p.invoiceId + "/finalize/", {
+          method: "POST",
+        });
+        p.result = {
+          id: done.id,
+          invoice_number: done.invoice_number,
+          grand_total_toman: done.total_amount.split(".")[0],
+        };
+      }
+
+      if (Number(input.paid) > 0) {
+        await api("/payments/", {
+          method: "POST",
+          body: JSON.stringify({
+            party_id: input.partyId,
+            invoice_id: p.invoiceId,
+            direction: "PAID",
+            method: "MONEY",
+            amount_money: input.paid,
+            idempotency_key: input.idempotencyKey + "-payment",
+          }),
+        });
+      }
+
+      return p.result;
 }
