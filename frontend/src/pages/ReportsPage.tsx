@@ -98,7 +98,11 @@ export default function ReportsPage() {
     listClosedDates()
       .then(setClosedDates)
       .catch(() => undefined);
-    loadSummaryForRange("WEEK");
+    const dateFrom = dayKey(rangeStart("WEEK"));
+    const dateTo = dayKey(new Date());
+    api<ReportApi>(`/reports/?date_from=${dateFrom}&date_to=${dateTo}`)
+      .then(setSummary)
+      .catch((e) => setError(messageFor(e)));
   }, []);
 
 
