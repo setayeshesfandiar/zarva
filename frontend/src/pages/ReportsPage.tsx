@@ -83,6 +83,14 @@ export default function ReportsPage() {
   const [range, setRange] = useState<RangeKey>("WEEK");
   const [summary, setSummary] = useState<ReportApi | null>(null);
 
+  function loadSummaryForRange(nextRange: RangeKey) {
+    const dateFrom = dayKey(rangeStart(nextRange));
+    const dateTo = dayKey(new Date());
+    api<ReportApi>(`/reports/?date_from=${dateFrom}&date_to=${dateTo}`)
+      .then(setSummary)
+      .catch((e) => setError(messageFor(e)));
+  }
+
   useEffect(() => {
     listInvoices()
       .then(setInvoices)
@@ -90,15 +98,10 @@ export default function ReportsPage() {
     listClosedDates()
       .then(setClosedDates)
       .catch(() => undefined);
+    loadSummaryForRange("WEEK");
   }, []);
 
-  useEffect(() => {
-    const dateFrom = dayKey(rangeStart(range));
-    const dateTo = dayKey(new Date());
-    api<ReportApi>(`/reports/?date_from=${dateFrom}&date_to=${dateTo}`)
-      .then(setSummary)
-      .catch((e) => setError(messageFor(e)));
-  }, [range]);
+
 
   // فقط خرید و فروش وارد گزارش می‌شوند
   const trades = (invoices ? invoices : []).filter(
@@ -175,7 +178,10 @@ export default function ReportsPage() {
             key={r.key}
             type="button"
             aria-pressed={range === r.key}
-            onClick={() => setRange(r.key)}
+            onClick={() => {
+              setRange(r.key);
+              loadSummaryForRange(r.key);
+            }}
             className={
               "px-4 py-2 rounded-full text-[13px] border " +
               (range === r.key
