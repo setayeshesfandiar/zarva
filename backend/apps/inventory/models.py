@@ -97,9 +97,16 @@ class InventoryItem(models.Model):
     def save(self, *args, **kwargs):
         is_new = self.pk is None
         super().save(*args, **kwargs)
-        if is_new and not self.product_code:
-            self.product_code = f'ZR-{self.pk:04d}'
-            super().save(update_fields=['product_code'])
+        if is_new:
+            update_fields = []
+            if not self.product_code:
+                self.product_code = f'ZR-{self.pk:04d}'
+                update_fields.append('product_code')
+            if not self.qr_code_id:
+                self.qr_code_id = f'QR-{uuid.uuid4().hex.upper()}'
+                update_fields.append('qr_code_id')
+            if update_fields:
+                super().save(update_fields=update_fields)
 
     def __str__(self):
         return self.name
