@@ -20,6 +20,7 @@ export interface SaleResult {
   id: number;
   invoice_number: string;
   grand_total_toman: string;
+  paymentWarning?: boolean;
 }
 
 interface InvoiceApi {
@@ -73,25 +74,32 @@ export async function createSale(input: SaleInput): Promise<SaleResult> {
     method: "POST",
   });
 
+  let paymentWarning = false;
   if (Number(input.received) > 0) {
-    await api("/payments/", {
-      method: "POST",
-      headers: { "Idempotency-Key": input.idempotencyKey + "-payment" },
-      body: JSON.stringify({
-        party_id: input.partyId,
-        invoice_id: draft.id,
-        method: "MONEY",
-        direction: "RECEIVED",
-        amount_money: input.received,
-        payment_method: "CASH",
-        idempotency_key: input.idempotencyKey + "-payment",
-      }),
-    });
+    try {
+      await api("/payments/", {
+        method: "POST",
+        headers: { "Idempotency-Key": input.idempotencyKey + "-payment" },
+        body: JSON.stringify({
+          party_id: input.partyId,
+          invoice_id: draft.id,
+          method: "MONEY",
+          direction: "RECEIVED",
+          amount_money: input.received,
+          payment_method: "CASH",
+          idempotency_key: input.idempotencyKey + "-payment",
+        }),
+      });
+    } catch {
+      // The invoice is already finalized; do not make the user repeat the sale.
+      paymentWarning = true;
+    }
   }
 
   return {
     id: done.id,
     invoice_number: done.invoice_number,
     grand_total_toman: done.total_amount,
+    paymentWarning,
   };
 }
