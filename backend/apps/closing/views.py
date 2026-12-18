@@ -143,6 +143,10 @@ class ReportsView(APIView):
         sales = Invoice.objects.filter(shop_id=shop_id, status='FINALIZED', invoice_type='SALE', invoice_date__range=[date_from, date_to])
         purchases = Invoice.objects.filter(shop_id=shop_id, status='FINALIZED', invoice_type='PURCHASE', invoice_date__range=[date_from, date_to])
         payments = Payment.objects.filter(shop_id=shop_id, created_at__date__range=[date_from, date_to])
+        movements = InventoryMovement.objects.filter(
+            shop_id=shop_id,
+            created_at__date__range=[date_from, date_to],
+        )
         inventory = InventoryItem.objects.filter(shop_id=shop_id, is_active=True)
         return Response({'data': {
             'period': {'date_from': date_from.isoformat(), 'date_to': date_to.isoformat()},
@@ -150,4 +154,12 @@ class ReportsView(APIView):
             'purchases': {'count': purchases.count(), 'total': str(purchases.aggregate(v=Sum('total_amount'))['v'] or Decimal('0'))},
             'payments': {'count': payments.count(), 'money_received': str(payments.filter(method='MONEY', direction='RECEIVED').aggregate(v=Sum('amount_money'))['v'] or Decimal('0')), 'money_paid': str(payments.filter(method='MONEY', direction='PAID').aggregate(v=Sum('amount_money'))['v'] or Decimal('0'))},
             'inventory': {'active_products': inventory.count(), 'by_category': list(inventory.values('category').annotate(count=Count('id')).order_by('category'))},
+            'inventory_movements': {
+                'count': movements.count(),
+                'quantity_delta': movements.aggregate(v=Sum('quantity_change'))['v'] or 0,
+                'weight_delta_grams': str(
+                    movements.aggregate(v=Sum('weight_change_grams'))['v']
+                    or Decimal('0')
+                ),
+            },
         }})
