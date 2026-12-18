@@ -101,7 +101,10 @@ class InvoicePreviewView(APIView):
         for item in serializer.validated_data['items']:
             purity = item.get('_purity', item.get('purity'))
             if invoice_type == Invoice.InvoiceType.SALE:
-                wage_percent = shop.default_wage_percent
+                wage_percent = item.get(
+                    'wage_percent',
+                    shop.default_wage_percent,
+                )
                 profit_percent = shop.default_profit_percent
                 tax_percent = shop.default_tax_percent
             else:
