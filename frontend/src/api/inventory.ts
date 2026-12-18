@@ -100,7 +100,7 @@ export function qrIdFor(item: InventoryItem): string {
 
 export async function listInventory(): Promise<InventoryItem[]> {
   if (!USE_MOCK) {
-    const list = await api<ProductApi[]>("/products/?page_size=100");
+    const list = await fetchAllProducts();
     return list.map(fromProduct).sort((a, b) => a.id - b.id);
   }
   return [...read()].sort((a, b) => a.id - b.id);
@@ -137,6 +137,16 @@ interface ProductApi {
   quantity: number;
   available_quantity: number;
   created_at: string;
+}
+
+async function fetchAllProducts(): Promise<ProductApi[]> {
+  const products: ProductApi[] = [];
+  for (let page = 1; page <= 1000; page += 1) {
+    const batch = await api<ProductApi[]>(`/products/?page_size=100&page=${page}`);
+    products.push(...batch);
+    if (batch.length < 100) break;
+  }
+  return products;
 }
 
 function fromProduct(p: ProductApi): InventoryItem {
