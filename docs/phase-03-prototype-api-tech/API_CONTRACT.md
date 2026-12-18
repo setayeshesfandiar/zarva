@@ -2,7 +2,7 @@
 
 **Project:** Zarva — Gold Shop Management & Accounting System  
 **Document:** API Contract  
-**Version:** 1.3  
+**Version:** 1.4  
 **Status:** Phase 3 Submission — Ready for Team Review  
 **Last Updated:** December 2026
 
