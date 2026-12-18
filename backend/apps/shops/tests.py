@@ -20,6 +20,16 @@ class ShopDetailAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['data']['name'], 'زروا')
 
+    def test_non_owner_cannot_patch_shop_details(self):
+        self.user.role = 'STAFF'
+        self.user.save(update_fields=['role'])
+        response = self.client.patch(
+            '/api/v1/shop/', {'name': 'نباید تغییر کند'}, format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.shop.refresh_from_db()
+        self.assertEqual(self.shop.name, 'زروا')
+
     def test_patch_shop_details(self):
         response = self.client.patch(
             '/api/v1/shop/', {'name': 'زروا جدید', 'phone': '09120000000'},
