@@ -584,3 +584,36 @@ class InventoryAdjustmentView(APIView):
             InventoryMovementSerializer(movement).data,
             status.HTTP_201_CREATED
         )
+
+
+class ProductQrLookupView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, qr_id):
+        if not request.user.shop_id:
+            return error_response(
+                'SHOP_REQUIRED',
+                'کاربر به فروشگاه متصل نیست.',
+                status_code=status.HTTP_403_FORBIDDEN
+            )
+
+        product = InventoryItem.objects.filter(
+            shop_id=request.user.shop_id,
+            is_active=True,
+        ).filter(
+            Q(qr_code_id=qr_id) | Q(product_code=qr_id)
+        ).select_related('owner_party').first()
+
+        if product is None:
+            return error_response(
+                'PRODUCT_NOT_FOUND',
+                'کالایی با این شناسه پیدا نشد.',
+                status_code=status.HTTP_404_NOT_FOUND
+            )
+
+        return success_response(
+            ProductSerializer(
+                product,
+                context={'request': request}
+            ).data
+        )
