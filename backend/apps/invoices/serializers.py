@@ -69,15 +69,6 @@ class InvoiceItemInputSerializer(serializers.Serializer):
         allow_blank=True,
     )
 
-    # اجرت اختصاصی این ردیف فروش؛ در صورت عدم ارسال،
-    # اجرت پیش‌فرض فروشگاه استفاده می‌شود.
-    wage_percent = serializers.DecimalField(
-        max_digits=5,
-        decimal_places=2,
-        min_value=Decimal('0'),
-        required=False,
-    )
-
 
 class InvoiceCreateSerializer(serializers.Serializer):
     invoice_type = serializers.ChoiceField(
