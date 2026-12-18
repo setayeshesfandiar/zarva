@@ -845,7 +845,76 @@ Finalization is atomic. For a sale, the backend validates available inventory, r
 
 ## 7. Sales Calculation and Purity
 
-Sales calculation rules are described in this section. The invoice endpoints and payloads are defined in section 6.
+The backend is authoritative for all sale calculations. The frontend may request a preview, but it must not submit or persist its own calculated totals as authoritative values.
+
+### 7.1 Base Amount
+
+```text
+Rate Purity = Rate Karat × 1000 / 24
+
+Base Amount =
+  Weight × Rate per Gram × Item Purity / Rate Purity
+```
+
+### 7.2 Wage
+
+```text
+Wage Amount = Base Amount × Wage Percent / 100
+```
+
+The item-level `wage_percent` is optional. If supplied, it applies to that invoice line; otherwise the shop's `default_wage_percent` is used.
+
+### 7.3 Profit
+
+```text
+Profit Amount = Base Amount × Shop Default Profit Percent / 100
+```
+
+The profit percentage is read from the shop settings and cannot be overridden by the client.
+
+### 7.4 Tax
+
+```text
+Tax Amount =
+  (Wage Amount + Profit Amount) × Shop Default Tax Percent / 100
+```
+
+The tax percentage is read from the shop settings and cannot be overridden by the client. Purchase invoices currently have zero wage, profit, and tax.
+
+### 7.5 Purity and Pricing — Units and Conversion
+
+The API uses two different purity scales. They are **not interchangeable**:
+
+| Field | Meaning | Unit / scale | Example for 18-karat gold |
+|---|---|---|---:|
+| `karat` (gold-rate record; exposed as `rate_karat` in calculation snapshots) | Karat of the published gold rate | Karat out of 24 | `18` |
+| `purity` (product or invoice-line purity) | Fineness of the item | Parts per thousand (‰) | `750` |
+
+The backend converts the rate's karat value to the same parts-per-thousand scale before comparing it with the item's purity:
+
+```text
+rate_purity = rate_karat × 1000 / 24
+```
+
+For an 18-karat rate and an 18-karat item:
+
+```text
+rate_karat = 18
+rate_purity = 18 × 1000 / 24 = 750
+item_purity = 750
+purity_factor = 750 / 750 = 1
+```
+
+Therefore, send/store the gold-rate karat as `18` and the product or invoice-line purity as `750`. Do not send `750` as `karat`, and do not send `18` as item `purity`.
+
+For example, with weight `5.250` grams and a rate of `8,500,000` Toman per gram:
+
+```text
+Base Amount = 5.250 × 8,500,000 × 750 / 750
+            = 44,625,000 Toman
+```
+
+The rate snapshot preserves the original karat value. Each invoice-line calculation snapshot preserves `rate_karat` and `product_purity`, so historical calculations remain reproducible.
 
 ## 8. Invoice Lifecycle, Returns, and Reversals
 
@@ -863,7 +932,7 @@ DRAFT → FINALIZED → REVERSED
 
 ### 8.1 Lifecycle Rules
 
-1. Draft invoices may be edited or cancelled.
+1. Draft invoices do not affect inventory or account balances. (Draft editing and cancellation endpoints are not currently implemented.)
 2. Draft invoices do not affect inventory or account balances.
 3. Finalized invoices cannot be silently edited or deleted.
 4. Reversal requires a reason and appropriate permission.
@@ -874,7 +943,7 @@ DRAFT → FINALIZED → REVERSED
 
 ### 8.2 Reverse Purchase
 
-**POST** `/api/v1/purchases/{id}/reverse/`
+**POST** `/api/v1/invoices/{invoice_id}/reverse/`
 
 Request:
 
@@ -886,7 +955,7 @@ Request:
 
 ### 8.3 Reverse Sale
 
-**POST** `/api/v1/sales/{id}/reverse/`
+The same endpoint is used for sales and purchases: **POST** `/api/v1/invoices/{invoice_id}/reverse/`.
 
 Request:
 
@@ -896,7 +965,7 @@ Request:
 }
 ```
 
-Both endpoints return the updated invoice status and reversal reference.
+The endpoint requires a non-empty `reason` and returns the updated serialized invoice under `data`. The invoice must belong to the authenticated shop.
 
 Example:
 
@@ -924,9 +993,9 @@ A reversal and a physical return are not automatically the same operation.
 
 Partial returns are not fully defined in this initial contract.
 
-A future return endpoint may be introduced:
+The current endpoint accepts a reason and reverses the full invoice through the existing reversal service. It is not a partial-return workflow.
 
-**POST** `/api/v1/sales/{id}/returns/`
+**POST** `/api/v1/invoices/{invoice_id}/return/`
 
 The implementation must define:
 
@@ -936,7 +1005,7 @@ The implementation must define:
 - The corresponding money and gold account adjustments.
 - How previous payments are reconciled.
 
-**Status: OPEN — partial return workflow requires business approval.**
+**Status: OPEN — partial return workflow is not implemented and requires business approval.**
 
 ### 8.6 Payments on Reversed Invoices
 
