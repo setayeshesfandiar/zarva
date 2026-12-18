@@ -42,3 +42,6 @@ class ClosingAndReportsAPITests(APITestCase):
         response = self.client.get('/api/v1/reports/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn('sales', response.data['data'])
+        self.assertIn('payments', response.data['data'])
+        self.assertIn('inventory_movements', response.data['data'])
+        self.assertIn('weight_delta_grams', response.data['data']['inventory_movements'])
