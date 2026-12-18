@@ -19,7 +19,7 @@ export interface PurchaseInput {
   categoryLabel: string;
   carat: number;
   weight: string;
-  goldPrice: string;
+  purchasePricePerGram?: string;
   paid: string;
   total: string;
   idempotencyKey: string;
@@ -36,6 +36,49 @@ interface InvoiceApi {
   id: number;
   invoice_number: string;
   total_amount: string;
+}
+
+interface PurchasePreviewApi {
+  totals: {
+    total_amount: string;
+  };
+}
+
+function purchaseItem(input: {
+  category: string;
+  categoryLabel: string;
+  carat: number;
+  weight: string;
+  purchasePricePerGram?: string;
+}) {
+  return {
+    item_name: input.categoryLabel,
+    category: input.category,
+    quantity: 1,
+    weight_grams: input.weight,
+    purity: Math.round((input.carat * 1000) / 24),
+    ownership_type: "SHOP_OWNED",
+    ...(input.purchasePricePerGram
+      ? { purchase_price_per_gram: input.purchasePricePerGram }
+      : {}),
+  };
+}
+
+export async function previewPurchase(input: {
+  category: string;
+  categoryLabel: string;
+  carat: number;
+  weight: string;
+  purchasePricePerGram?: string;
+}): Promise<PurchasePreviewApi> {
+  return api<PurchasePreviewApi>("/invoices/preview/", {
+    method: "POST",
+    body: JSON.stringify({
+      invoice_type: "PURCHASE",
+      invoice_date: new Date().toISOString().slice(0, 10),
+      items: [purchaseItem(input)],
+    }),
+  });
 }
 
 export async function createPurchase(input: PurchaseInput): Promise<PurchaseResult> {
@@ -58,7 +101,7 @@ export async function createPurchase(input: PurchaseInput): Promise<PurchaseResu
       description: input.categoryLabel,
       weight: input.weight,
       carat: input.carat,
-      gold_price: input.goldPrice,
+      gold_price: input.purchasePricePerGram ?? "",
     });
     localStorage.setItem("mock_sales", JSON.stringify(list));
     return result;
@@ -70,14 +113,7 @@ export async function createPurchase(input: PurchaseInput): Promise<PurchaseResu
       invoice_type: "PURCHASE",
       invoice_date: new Date().toISOString().slice(0, 10),
       party_id: input.partyId,
-      items: [{
-        item_name: input.categoryLabel,
-        category: input.category,
-        quantity: 1,
-        weight_grams: input.weight,
-        purity: Math.round((input.carat * 1000) / 24),
-        ownership_type: "SHOP_OWNED",
-      }],
+      items: [purchaseItem(input)],
     }),
   });
 
