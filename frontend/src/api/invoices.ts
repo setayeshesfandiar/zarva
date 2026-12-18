@@ -10,6 +10,7 @@ export interface Invoice {
   party_name: string;
   party_id?: number;
   created_at: string;
+  invoice_date?: string;
   grand_total_toman: string;
   received_toman: string;
   related_to?: string; // شماره‌ی فاکتور اصلی (برای اصلاحیه و مرجوعی)
@@ -92,6 +93,7 @@ interface InvoiceApi {
   total_amount: string;
   paid_amount?: string;
   created_at: string;
+  invoice_date: string;
 }
 
 function fromApi(inv: InvoiceApi): Invoice {
@@ -104,6 +106,7 @@ function fromApi(inv: InvoiceApi): Invoice {
     party_name: inv.party_name ?? "—",
     party_id: inv.party ?? undefined,
     created_at: inv.created_at,
+    invoice_date: inv.invoice_date,
     grand_total_toman: inv.total_amount,
     received_toman: inv.paid_amount ?? "0",
     description: first?.product_name,
