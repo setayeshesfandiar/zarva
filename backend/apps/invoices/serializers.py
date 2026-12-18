@@ -35,6 +35,15 @@ class InvoiceItemInputSerializer(serializers.Serializer):
         min_value=Decimal('0.001'),
     )
 
+    # در فروش اختیاری است؛ در صورت عدم ارسال از تنظیم پیش‌فرض مغازه استفاده می‌شود.
+    wage_percent = serializers.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        min_value=Decimal('0'),
+        max_value=Decimal('100'),
+        required=False,
+    )
+
     # در خرید اجباری است؛ در فروش از محصول خوانده می‌شود.
     purity = serializers.IntegerField(
         min_value=1,
@@ -153,6 +162,18 @@ class InvoiceCreateSerializer(serializers.Serializer):
 
         for index, item in enumerate(items):
             product_id = item.get('product_id')
+
+            if (
+                invoice_type == Invoice.InvoiceType.PURCHASE
+                and item.get('wage_percent') is not None
+            ):
+                raise serializers.ValidationError({
+                    'items': {
+                        index: {
+                            'wage_percent': 'در فاکتور خرید، اجرت قابل ارسال نیست.'
+                        }
+                    }
+                })
 
             if invoice_type == Invoice.InvoiceType.SALE:
                 if product_id is None:
