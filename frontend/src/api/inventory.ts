@@ -30,7 +30,8 @@ export interface InventoryItem {
   carat: number;
   created_at: string;
   status: ItemStatus;
-  purchase_invoice?: string; // شماره‌ی فاکتور خرید (اگر معلوم باشد)
+  purchase_invoice?: string;
+  qr_code_id?: string;
 }
 
 // نسخه‌ی ساده برای انتخاب قطعه در صفحه‌ی فروش
@@ -94,7 +95,7 @@ export function mockMarkSold(id: number): void {
 
 // شناسه‌ی مبهم QR (طبق نمونه‌ی API_CONTRACT: ZARVA-ITEM-000001)
 export function qrIdFor(item: InventoryItem): string {
-  return "ZARVA-ITEM-" + String(item.id).padStart(6, "0");
+  return item.qr_code_id ?? "ZARVA-ITEM-" + String(item.id).padStart(6, "0");
 }
 
 export async function listInventory(): Promise<InventoryItem[]> {
@@ -116,8 +117,7 @@ export async function getInventoryItem(id: number): Promise<InventoryItem> {
 
 export async function findItemByQr(qrId: string): Promise<InventoryItem> {
   if (!USE_MOCK) {
-    // GET /qr/{qr_code_id}/ در قرارداد هست، ولی پاسخش شناسه‌ی قطعه و تاریخ ثبت ندارد
-    throw new Error("QR_LOOKUP_NOT_READY");
+    return fromProduct(await api<ProductApi>("/qr/" + encodeURIComponent(qrId) + "/"));
   }
   const m = /^ZARVA-ITEM-([0-9]{6})$/.exec(qrId);
   if (!m) throw notFound();
@@ -128,6 +128,8 @@ export async function findItemByQr(qrId: string): Promise<InventoryItem> {
 
 interface ProductApi {
   id: number;
+  product_code: string;
+  qr_code_id: string;
   name: string;
   category: Category;
   purity: number;
@@ -140,10 +142,11 @@ interface ProductApi {
 function fromProduct(p: ProductApi): InventoryItem {
   return {
     id: p.id,
-    code: "#" + p.id,
+    code: p.product_code,
     category: p.category,
     weight_grams: p.weight_grams,
     carat: p.purity,
+    qr_code_id: p.qr_code_id,
     created_at: p.created_at,
     status: p.available_quantity > 0 ? "AVAILABLE" : "SOLD",
   };
@@ -166,7 +169,7 @@ export async function listAvailableItems(): Promise<StockItem[]> {
     .filter((p) => p.available_quantity > 0)
     .map((p) => ({
       id: p.id,
-      code: "#" + p.id,
+      code: p.product_code,
       name: p.name,
       weight_grams: p.weight_grams,
       carat: p.purity,
