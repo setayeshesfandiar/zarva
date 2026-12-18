@@ -95,7 +95,6 @@ export default function ReportsPage() {
   useEffect(() => {
     const dateFrom = dayKey(rangeStart(range));
     const dateTo = dayKey(new Date());
-    setSummary(null);
     api<ReportApi>(`/reports/?date_from=${dateFrom}&date_to=${dateTo}`)
       .then(setSummary)
       .catch((e) => setError(messageFor(e)));
