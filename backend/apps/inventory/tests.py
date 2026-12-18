@@ -641,6 +641,7 @@ class InventoryAPITests(APITestCase):
             ).exists()
         )
 
+
 class ProductIdentifierAndQrAPITests(APITestCase):
     def setUp(self):
         self.shop = Shop.objects.create(name='Product identifier shop')

@@ -2,6 +2,7 @@
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APITestCase
+from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.shops.models import Shop
@@ -42,3 +43,30 @@ class ClosingAndReportsAPITests(APITestCase):
         response = self.client.get('/api/v1/reports/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn('sales', response.data['data'])
+        self.assertIn('payments', response.data['data'])
+        self.assertIn('inventory_movements', response.data['data'])
+        self.assertIn('weight_delta_grams', response.data['data']['inventory_movements'])
+        self.assertIn('closed_dates', response.data['data'])
+
+    def test_reports_only_list_closings_that_remain_closed(self):
+        today = timezone.localdate()
+        closing = DailyClosing.objects.create(
+            shop=self.shop,
+            closing_date=today,
+            summary={},
+            closed_by=self.user,
+        )
+
+        response = self.client.get(
+            f'/api/v1/reports/?date_from={today.isoformat()}&date_to={today.isoformat()}'
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['data']['closed_dates'], [today.isoformat()])
+
+        closing.reopened_at = timezone.now()
+        closing.save(update_fields=['reopened_at'])
+        response = self.client.get(
+            f'/api/v1/reports/?date_from={today.isoformat()}&date_to={today.isoformat()}'
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['data']['closed_dates'], [])

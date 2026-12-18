@@ -2,13 +2,26 @@
 
 **Project:** Zarva — Gold Shop Management & Accounting System  
 **Document:** API Contract  
-**Version:** 1.2  
+**Version:** 1.4  
 **Status:** Phase 3 Submission — Ready for Team Review  
-**Last Updated:** November 2026
+**Last Updated:** December 2026
 
 ---
 
 ## Change Log
+
+### Version 1.4
+
+- Added optional per-line manual purchase price per gram, with market-rate fallback.
+- Documented purchase preview, persistence, and output behavior for manual pricing.
+
+### Version 1.3
+
+- Aligned invoice routes and request fields with the implemented shared invoice API.
+- Documented invoice preview and current draft/finalization behavior.
+- Clarified optional per-line wage override with shop-default fallback.
+- Documented the atomic inventory opening-balance endpoint for the new-item form.
+- Updated reversal and return routes to match the current implementation.
 
 ### Version 1.2
 
@@ -508,9 +521,31 @@ Response — 201:
 }
 ```
 
-Creating a product does not create an inventory movement.
+Creating a product through `POST /api/v1/products/` does not create an inventory movement.
 
-Initial stock must be added through a purchase or an authorized opening-balance operation.
+For the frontend's **new inventory item / opening stock form**, use the atomic endpoint:
+
+**POST** `/api/v1/inventory/opening-balances/`
+
+Request:
+
+```json
+{
+  "name": "Gold Ring",
+  "category": "NEW_GOLD",
+  "purity": 750,
+  "weight_grams": "5.250",
+  "quantity": 1,
+  "ownership_type": "SHOP_OWNED",
+  "description": "18-karat gold ring"
+}
+```
+
+For consigned stock, send `"ownership_type": "CONSIGNED"` and a valid `owner_party` ID belonging to the current shop.
+
+The endpoint atomically creates the product and its `OPENING_BALANCE` inventory movement. Its 201 response contains both `data.product` and `data.movement`. The movement weight is the unit weight multiplied by quantity. If either creation fails, neither record is persisted.
+
+Use `POST /api/v1/products/` only when creating a product record without adding opening stock.
 
 ### 5.3 Product Detail
 
@@ -657,426 +692,245 @@ The team must confirm whether all physical gold items receive individual records
 
 ---
 
-## 6. Purchases
+## 6. Invoices — Sales and Purchases
 
-Purchases represent gold bought by the shop from customers or suppliers.
+The backend implements sales and purchases through one invoice resource. The invoice type is selected with `invoice_type`; there are no separate `/sales/` or `/purchases/` routes.
 
-A purchase draft must not affect inventory or account balances until it is finalized.
+Supported invoice types:
 
-### 6.1 List Purchases
+- `SALE`
+- `PURCHASE`
 
-**GET** `/api/v1/purchases/`
+### 6.1 List Invoices
 
-Optional filters:
+**GET** `/api/v1/invoices/`
 
-```text
-?status=FINALIZED&party_id=1&date_from=2026-11-01&date_to=2026-11-30
-```
-
-### 6.2 Create Purchase Draft
-
-**POST** `/api/v1/purchases/`
-
-Request:
-
-```json
-{
-  "party_id": 1,
-  "invoice_date": "2026-11-12",
-  "items": [
-    {
-      "description": "Used Gold Necklace",
-      "category": "USED_GOLD",
-      "purity": 750,
-      "weight_grams": "10.500",
-      "quantity": 1,
-      "gold_price_per_gram_toman": "8000000",
-      "reference_purity": 750,
-      "ownership_type": "SHOP_OWNED"
-    }
-  ],
-  "notes": "Gold purchased from customer"
-}
-```
-
-Response — 201:
-
-```json
-{
-  "data": {
-    "id": 101,
-    "invoice_number": "PUR-000101",
-    "status": "DRAFT",
-    "grand_total_toman": "84000000"
-  }
-}
-```
-
-The price field represents the price per gram, not the total item price.
-
-The initial purchase calculation is:
+Supported query parameters:
 
 ```text
-Purchase Base Amount =
-Weight × Gold Price per Gram
+?invoice_type=SALE&status=FINALIZED&search=Ali&page=1&page_size=20
 ```
 
-Where purity conversion is required, it must be applied through an explicitly selected pricing policy.
+- `invoice_type`: `SALE` or `PURCHASE`
+- `status`: invoice lifecycle status
+- `search`: invoice number, party name, or party phone
+- Pagination: `page`, `page_size` (default 20, maximum 100)
 
-The exact purity conversion rules and any additional purchase deductions or fees remain subject to business confirmation.
+The response contains `data` and `pagination`.
 
-### 6.3 Retrieve Purchase
+### 6.2 Preview Invoice
 
-**GET** `/api/v1/purchases/{id}/`
+**POST** `/api/v1/invoices/preview/`
 
-### 6.4 Update Purchase Draft
+The request uses the same item structure as invoice creation. Preview calculates amounts without creating an invoice, inventory movement, or ledger entry.
 
-**PATCH** `/api/v1/purchases/{id}/`
-
-Only DRAFT purchases may be updated.
-
-### 6.5 Finalize Purchase
-
-**POST** `/api/v1/purchases/{id}/finalize/`
-
-Request:
+Example — sale preview:
 
 ```json
 {
-  "confirm": true
-}
-```
-
-Response — 200:
-
-```json
-{
-  "data": {
-    "id": 101,
-    "status": "FINALIZED",
-    "invoice_number": "PUR-000101",
-    "grand_total_toman": "84000000",
-    "finalized_at": "2026-11-12T10:30:00Z"
-  }
-}
-```
-
-Finalization must atomically:
-
-- Validate the invoice.
-- Validate the party and shop ownership.
-- Validate the item specifications and pricing.
-- Create inventory movements.
-- Create relevant money and/or gold account entries.
-- Store the pricing and calculation snapshot.
-- Record the audit event.
-
-A draft must not affect inventory or account balances.
-
-### 6.6 Purchase Calculation Rules
-
-The initial calculation uses weight and price per gram.
-
-The backend must not trust a client-provided grand total.
-
-The following remain open:
-
-- Whether all purchase categories use the same pricing basis.
-- How purity affects the purchase price.
-- Whether deductions, melting loss, or other fees apply.
-- How a purchase affects the party's money and gold balances.
-- How consigned gold is recorded separately from shop-owned purchases.
-
----
-
-## 7. Sales
-
-Sales represent gold items sold by the shop.
-
-The backend is responsible for all financial calculations. The frontend may display a preview, but the backend must validate and calculate the authoritative amounts.
-
-### 7.1 List Sales
-
-**GET** `/api/v1/sales/`
-
-Optional filters:
-
-```text
-?status=FINALIZED&party_id=1&date_from=2026-11-01&date_to=2026-11-30
-```
-
-### 7.2 Create Sales Draft
-
-**POST** `/api/v1/sales/`
-
-Request:
-
-```json
-{
+  "invoice_type": "SALE",
   "party_id": 1,
   "invoice_date": "2026-11-12",
   "items": [
     {
       "product_id": 1,
-      "description": "Gold Ring",
-      "purity": 750,
-      "weight_grams": "5.250",
       "quantity": 1,
-      "wage_percent": "7.00"
+      "weight_grams": "5.250",
+      "wage_percent": "7.00",
+      "description": "Gold Ring"
     }
   ],
-  "pricing_snapshot": {
-    "gold_price_per_gram_toman": "8500000",
-    "reference_purity": 750
-  },
   "notes": ""
 }
 ```
 
-Response — 201:
+Example — purchase preview:
 
 ```json
 {
-  "data": {
-    "id": 201,
-    "invoice_number": "SAL-000201",
-    "status": "DRAFT",
-    "grand_total_toman": "0"
-  }
+  "invoice_type": "PURCHASE",
+  "party_id": 1,
+  "items": [
+    {
+      "item_name": "Used Gold Necklace",
+      "category": "USED_GOLD",
+      "purity": 750,
+      "weight_grams": "10.500",
+      "quantity": 1,
+      "ownership_type": "SHOP_OWNED"
+    }
+  ]
 }
 ```
 
-The draft may include a calculation preview, but the final calculation must be performed and validated by the backend during finalization.
+The preview response is wrapped in `data` and includes:
 
-### 7.3 Initial Sales Calculation Model
+- `invoice_type`
+- `gold_rate`: current effective rate ID, rate per gram, karat, and effective date
+- `pricing`: shop defaults for karat, wage, profit, and tax
+- `items`: product/item details, applied percentages, and calculated line amounts
+- `totals`: subtotal, wage, profit, tax, and total amount
 
-Based on the shop owner's initial explanation, the proposed calculation model is:
+A missing effective gold rate returns `GOLD_RATE_NOT_FOUND` (400).
 
-**Step 1 — Base Amount**
+### 6.3 Create Invoice Draft
+
+**POST** `/api/v1/invoices/`
+
+Common fields:
+
+- `invoice_type` (required): `SALE` or `PURCHASE`
+- `party_id` (optional, nullable): active party belonging to the authenticated shop
+- `invoice_date` (optional; defaults to the current local date)
+- `items` (required, non-empty)
+- `notes` (optional)
+
+For a **sale**, each item must contain:
+
+| Field | Requirement |
+|---|---|
+| `product_id` | Required; active product in the current shop |
+| `quantity` | Required positive integer |
+| `weight_grams` | Required decimal, up to 3 places, at least 0.001 |
+| `wage_percent` | Optional decimal from 0 to 100, up to 2 places |
+| `description` | Optional |
+
+Purity, product name, category, and ownership are taken from the selected inventory product. If the client sends `purity`, it must match the product's purity. The client must not submit an authoritative gold rate, profit, tax, or line total.
+
+For a **purchase**, each item must contain:
+
+| Field | Requirement |
+|---|---|
+| `item_name` | Required |
+| `category` | Optional supported invoice-item category |
+| `purity` | Required integer from 1 to 1000 |
+| `weight_grams` | Required decimal, up to 3 places, at least 0.001 |
+| `quantity` | Required positive integer |
+| `ownership_type` | Optional; defaults to `SHOP_OWNED` |
+| `purchase_price_per_gram` | Optional decimal in Toman, minimum 0.01, up to 2 decimal places; applies only to purchases |
+| `owner_party_id` | Required for `CONSIGNED`; must belong to this shop |
+| `description` | Optional |
+
+`product_id` is not accepted for purchase items. `wage_percent` is not applicable to purchases and is rejected if supplied. `purchase_price_per_gram` is not applicable to sales and is rejected if supplied.
+
+For purchases, if `purchase_price_per_gram` is supplied, the backend calculates the line base amount as `weight_grams × purchase_price_per_gram` (rounded to two monetary decimal places). This negotiated price is used for both preview and invoice creation, and is preserved in the line's `calculation_snapshot` and returned as `purchase_price_per_gram`. If omitted, the existing market gold-rate and purity conversion calculation remains in effect. The field represents the price of one gram in Toman, not the total line amount.
+
+A successful create returns HTTP 201 with the serialized invoice under `data`, including its ID, invoice number, type, status (`DRAFT`), items, calculation totals, and snapshots.
+
+Creating a draft does not change inventory or party balances. The invoice and its line items are created atomically. The current effective gold rate is selected by the backend and its values are snapshotted; the frontend must not supply the authoritative rate or totals.
+
+### 6.4 Wage, Profit, Tax, and Rate Rules
+
+For sales:
+
+- If an item supplies `wage_percent`, that value is used for that line only.
+- If it omits `wage_percent`, the shop's `default_wage_percent` is used.
+- Profit and tax percentages always come from the shop's `default_profit_percent` and `default_tax_percent`; the client cannot override them.
+- Preview and invoice creation use the same per-line wage rule.
+- The applied values and calculation results are stored on each invoice line and in its calculation snapshot.
+
+For purchases, wage, profit, and tax are zero. An optional `purchase_price_per_gram` overrides the market-rate-derived base amount for that purchase line only; if omitted, the existing market-rate calculation is used. The selected manual price is preserved in the calculation snapshot.
+
+The backend selects the latest gold-rate record whose `effective_at` is not in the future. The client must not send `gold_price_per_gram_toman`, `reference_purity`, or a client-calculated total as authoritative input.
+
+For purity conversion, see section 7.5: rate karat is on a 24-point scale (for example, 18), while item purity is parts per thousand (for example, 750).
+
+### 6.5 Retrieve Invoice
+
+**GET** `/api/v1/invoices/{invoice_id}/`
+
+Returns the invoice serialized under `data`. The invoice must belong to the authenticated user's shop.
+
+### 6.6 Finalize Invoice
+
+**POST** `/api/v1/invoices/{invoice_id}/finalize/`
+
+No request body is required by the current endpoint.
+
+A successful response (200) contains the updated invoice under `data`.
+
+Finalization is atomic. For a sale, the backend validates available inventory, records the stock movement, and creates the corresponding party ledger entry. For a purchase, it records the incoming inventory movement and corresponding party ledger entry. A failed finalization must not leave partial inventory, ledger, or invoice-status changes.
+
+### 6.7 Current Implementation Boundaries
+
+- There is currently no `PATCH /api/v1/invoices/{id}/` endpoint for editing a draft.
+- Sales and purchases share the invoice endpoints described above; do not call the legacy `/sales/` or `/purchases/` paths.
+- The frontend may show a preview, but the backend remains authoritative for all financial calculations.
+
+---
+
+## 7. Sales Calculation and Purity
+
+The backend is authoritative for all sale calculations. The frontend may request a preview, but it must not submit or persist its own calculated totals as authoritative values.
+
+### 7.1 Base Amount
 
 ```text
-Base Amount = Weight × Gold Price per Gram
+Rate Purity = Rate Karat × 1000 / 24
+
+Base Amount =
+  Weight × Rate per Gram × Item Purity / Rate Purity
 ```
 
-**Step 2 — Wage**
+### 7.2 Wage
 
 ```text
 Wage Amount = Base Amount × Wage Percent / 100
 ```
 
-The wage percentage is associated with the relevant gold item.
+The item-level `wage_percent` is optional. If supplied, it applies to that invoice line; otherwise the shop's `default_wage_percent` is used.
 
-**Step 3 — Profit**
-
-```text
-Profit Amount = Base Amount × 7 / 100
-```
-
-The initial profit rate is 7%.
-
-**Step 4 — Tax on Wage**
+### 7.3 Profit
 
 ```text
-Wage Tax = Wage Amount × 3 / 100
+Profit Amount = (Base Amount + Wage Amount) × Shop Default Profit Percent / 100
 ```
 
-The initial tax rate is 3% of the wage amount, based on the current business explanation.
+The profit percentage is read from the shop settings and cannot be overridden by the client.
 
-**Step 5 — Final Amount**
+### 7.4 Tax
 
 ```text
-Final Amount =
-Base Amount
-+ Wage Amount
-+ Profit Amount
-+ Wage Tax
+Tax Amount =
+  (Wage Amount + Profit Amount) × Shop Default Tax Percent / 100
 ```
 
-Equivalent formula:
+The tax percentage is read from the shop settings and cannot be overridden by the client. Purchase invoices currently have zero wage, profit, and tax.
+
+### 7.5 Purity and Pricing — Units and Conversion
+
+The API uses two different purity scales. They are **not interchangeable**:
+
+| Field | Meaning | Unit / scale | Example for 18-karat gold |
+|---|---|---|---:|
+| `karat` (gold-rate record; exposed as `rate_karat` in calculation snapshots) | Karat of the published gold rate | Karat out of 24 | `18` |
+| `purity` (product or invoice-line purity) | Fineness of the item | Parts per thousand (‰) | `750` |
+
+The backend converts the rate's karat value to the same parts-per-thousand scale before comparing it with the item's purity:
 
 ```text
-Final Amount =
-Base Amount
-× (1 + Wage Percent / 100)
-+ (Base Amount × 7 / 100)
-+ (Base Amount × Wage Percent / 100 × 3 / 100)
+rate_purity = rate_karat × 1000 / 24
 ```
 
-The initial rates are:
-
-| Parameter | Initial value |
-|---|---:|
-| Profit rate | 7% |
-| Wage tax rate | 3% |
-| Wage rate | Depends on the item |
-
-These values are initial business assumptions and must be configurable. They must not be hard-coded into calculation logic.
-
-**Important:** This is the initial model described by the shop owner. The legal tax base and applicable tax rules must be confirmed with the accountant before production use.
-
-### 7.4 Calculation Example
-
-Input:
-
-- Weight: 5.250 grams
-- Gold price per gram: 8,500,000 Toman
-- Reference purity: 750
-- Item purity: 750
-- Wage rate: 7%
-- Profit rate: 7%
-- Wage tax rate: 3%
-
-Calculation:
+For an 18-karat rate and an 18-karat item:
 
 ```text
-Base Amount =
-5.250 × 8,500,000
-= 44,625,000
-
-Wage Amount =
-44,625,000 × 7%
-= 3,123,750
-
-Profit Amount =
-44,625,000 × 7%
-= 3,123,750
-
-Wage Tax =
-3,123,750 × 3%
-= 93,712.50
-
-Final Amount =
-44,625,000
-+ 3,123,750
-+ 3,123,750
-+ 93,712.50
-
-= 50,966,212.50 Toman
+rate_karat = 18
+rate_purity = 18 × 1000 / 24 = 750
+item_purity = 750
+purity_factor = 750 / 750 = 1
 ```
 
-Response example after finalization:
+Therefore, send/store the gold-rate karat as `18` and the product or invoice-line purity as `750`. Do not send `750` as `karat`, and do not send `18` as item `purity`.
 
-```json
-{
-  "data": {
-    "id": 201,
-    "status": "FINALIZED",
-    "invoice_number": "SAL-000201",
-    "base_amount_toman": "44625000",
-    "wage_amount_toman": "3123750",
-    "profit_amount_toman": "3123750",
-    "wage_tax_toman": "93712.50",
-    "grand_total_toman": "50966212.50",
-    "finalized_at": "2026-11-12T11:00:00Z"
-  }
-}
-```
-
-The example assumes no purity adjustment because the item's purity equals the reference purity.
-
-### 7.5 Purity and Pricing
-
-The pricing snapshot must include the reference purity used for the gold price.
-
-If the item's purity differs from the reference purity, the backend must apply an explicit conversion policy.
-
-A proposed conversion model is:
+For example, with weight `5.250` grams and a rate of `8,500,000` Toman per gram:
 
 ```text
-Purity Factor = Item Purity / Reference Purity
-
-Adjusted Base Amount =
-Weight × Gold Price per Gram × Purity Factor
+Base Amount = 5.250 × 8,500,000 × 750 / 750
+            = 44,625,000 Toman
 ```
 
-This formula is a proposed technical model only. It must be confirmed for each applicable gold category before production use.
-
-The backend must not silently assume that all product categories use identical purity conversion rules.
-
-### 7.6 Calculation Snapshot
-
-Every finalized sale must preserve:
-
-- Gold price per gram.
-- Reference purity.
-- Item purity.
-- Weight and quantity.
-- Wage percentage.
-- Wage amount.
-- Profit percentage.
-- Profit amount.
-- Tax percentage.
-- Tax amount.
-- Applied calculation policy/version.
-- Calculated line total.
-- Final invoice total.
-
-Changing the daily gold price or calculation settings must never change historical finalized invoices.
-
-### 7.7 Retrieve Sale
-
-**GET** `/api/v1/sales/{id}/`
-
-### 7.8 Update Sales Draft
-
-**PATCH** `/api/v1/sales/{id}/`
-
-Only DRAFT sales may be updated.
-
-### 7.9 Finalize Sale
-
-**POST** `/api/v1/sales/{id}/finalize/`
-
-Request:
-
-```json
-{
-  "confirm": true
-}
-```
-
-Response — 200:
-
-```json
-{
-  "data": {
-    "id": 201,
-    "status": "FINALIZED",
-    "invoice_number": "SAL-000201",
-    "base_amount_toman": "44625000",
-    "wage_amount_toman": "3123750",
-    "profit_amount_toman": "3123750",
-    "wage_tax_toman": "93712.50",
-    "grand_total_toman": "50966212.50",
-    "finalized_at": "2026-11-12T11:00:00Z"
-  }
-}
-```
-
-Finalization must atomically:
-
-- Validate stock availability.
-- Validate item ownership and sale eligibility.
-- Calculate and persist final totals.
-- Create inventory movements.
-- Create money and/or gold account entries.
-- Save pricing and calculation snapshots.
-- Record the audit event.
-
-### 7.10 Sales Calculation Status
-
-The initial model is recorded as a proposed business rule based on the shop owner's explanation.
-
-The following still require confirmation:
-
-- Whether the 7% profit rate applies to every product category.
-- Whether the 3% tax rate and its wage-only base are applicable to every sale.
-- Legal tax treatment.
-- Purity conversion rules.
-- Monetary rounding policy.
-- Treatment of consigned items sold by the shop.
-
----
+The rate snapshot preserves the original karat value. Each invoice-line calculation snapshot preserves `rate_karat` and `product_purity`, so historical calculations remain reproducible.
 
 ## 8. Invoice Lifecycle, Returns, and Reversals
 
@@ -1094,8 +948,8 @@ DRAFT → FINALIZED → REVERSED
 
 ### 8.1 Lifecycle Rules
 
-1. Draft invoices may be edited or cancelled.
-2. Draft invoices do not affect inventory or account balances.
+1. Draft invoices do not affect inventory or account balances.
+2. Draft editing and cancellation endpoints are not currently implemented.
 3. Finalized invoices cannot be silently edited or deleted.
 4. Reversal requires a reason and appropriate permission.
 5. Reversal creates compensating inventory and account ledger entries.
@@ -1103,21 +957,11 @@ DRAFT → FINALIZED → REVERSED
 7. Finalization and reversal must be atomic database transactions.
 8. An already reversed invoice cannot be reversed again.
 
-### 8.2 Reverse Purchase
+### 8.2 Reverse Invoice
 
-**POST** `/api/v1/purchases/{id}/reverse/`
+**POST** `/api/v1/invoices/{invoice_id}/reverse/`
 
-Request:
-
-```json
-{
-  "reason": "Incorrect invoice"
-}
-```
-
-### 8.3 Reverse Sale
-
-**POST** `/api/v1/sales/{id}/reverse/`
+The same endpoint is used for sales and purchases.
 
 Request:
 
@@ -1127,20 +971,7 @@ Request:
 }
 ```
 
-Both endpoints return the updated invoice status and reversal reference.
-
-Example:
-
-```json
-{
-  "data": {
-    "invoice_id": 201,
-    "status": "REVERSED",
-    "reversal_id": 401,
-    "reversed_at": "2026-11-12T12:00:00Z"
-  }
-}
-```
+The endpoint requires a non-empty `reason` and returns the updated serialized invoice under `data`. The invoice must belong to the authenticated shop.
 
 ### 8.4 Reversal Versus Physical Return
 
@@ -1155,9 +986,9 @@ A reversal and a physical return are not automatically the same operation.
 
 Partial returns are not fully defined in this initial contract.
 
-A future return endpoint may be introduced:
+The current endpoint accepts a reason and reverses the full invoice through the existing reversal service. It is not a partial-return workflow.
 
-**POST** `/api/v1/sales/{id}/returns/`
+**POST** `/api/v1/invoices/{invoice_id}/return/`
 
 The implementation must define:
 
@@ -1167,7 +998,7 @@ The implementation must define:
 - The corresponding money and gold account adjustments.
 - How previous payments are reconciled.
 
-**Status: OPEN — partial return workflow requires business approval.**
+**Status: OPEN — partial return workflow is not implemented and requires business approval.**
 
 ### 8.6 Payments on Reversed Invoices
 

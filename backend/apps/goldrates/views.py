@@ -184,6 +184,13 @@ class PricingSettingsView(APIView):
         return Response({'data': settings_data(shop)})
 
     def patch(self, request):
+        if request.user.role != 'OWNER':
+            return error_response(
+                'OWNER_REQUIRED',
+                'فقط مالک فروشگاه اجازه تغییر تنظیمات قیمت‌گذاری را دارد.',
+                status.HTTP_403_FORBIDDEN,
+            )
+
         shop = get_user_shop(request)
 
         if shop is None:

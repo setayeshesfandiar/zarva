@@ -19,6 +19,7 @@ from .serializers import (
     InvoiceOutputSerializer,
 )
 from .services import (
+    money,
     finalize_invoice,
     reverse_invoice,
     calculate_line,
@@ -101,7 +102,10 @@ class InvoicePreviewView(APIView):
         for item in serializer.validated_data['items']:
             purity = item.get('_purity', item.get('purity'))
             if invoice_type == Invoice.InvoiceType.SALE:
-                wage_percent = shop.default_wage_percent
+                wage_percent = item.get(
+                    'wage_percent',
+                    shop.default_wage_percent,
+                )
                 profit_percent = shop.default_profit_percent
                 tax_percent = shop.default_tax_percent
             else:
@@ -117,6 +121,16 @@ class InvoicePreviewView(APIView):
                 profit_percent=profit_percent,
                 tax_percent=tax_percent,
             )
+            purchase_price_per_gram = item.get('purchase_price_per_gram')
+            if (
+                invoice_type == Invoice.InvoiceType.PURCHASE
+                and purchase_price_per_gram is not None
+            ):
+                amounts['base_amount'] = money(
+                    item['weight_grams'] * purchase_price_per_gram
+                )
+                amounts['total_amount'] = amounts['base_amount']
+
             for key, value in (
                 ('subtotal', 'base_amount'),
                 ('wage_total', 'wage_amount'),
@@ -136,6 +150,10 @@ class InvoicePreviewView(APIView):
                 'weight_grams': str(item['weight_grams']),
                 'purity': purity,
                 'rate_per_gram': str(gold_rate.rate_per_gram),
+                'purchase_price_per_gram': (
+                    str(purchase_price_per_gram)
+                    if purchase_price_per_gram is not None else None
+                ),
                 'wage_percent': str(wage_percent),
                 'profit_percent': str(profit_percent),
                 'tax_percent': str(tax_percent),
