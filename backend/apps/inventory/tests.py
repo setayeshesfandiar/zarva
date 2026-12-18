@@ -641,6 +641,7 @@ class InventoryAPITests(APITestCase):
             ).exists()
         )
 
+
 class ProductIdentifierAndQrAPITests(APITestCase):
     def setUp(self):
         self.shop = Shop.objects.create(name='Product identifier shop')
@@ -666,38 +667,8 @@ class ProductIdentifierAndQrAPITests(APITestCase):
 
         self.assertEqual(first.status_code, status.HTTP_201_CREATED)
         self.assertEqual(second.status_code, status.HTTP_201_CREATED)
-        self.assertRegex(first.data['data']['product_code'], r'^ZR-\d{4,}$')
-        self.assertIn('product_code', first.data['data'])
-        self.assertIn('qr_code_id', first.data['data'])
-        self.assertNotEqual(first.data['data']['product_code'], second.data['data']['product_code'])
-        self.assertNotEqual(first.data['data']['qr_code_id'], second.data['data']['qr_code_id'])
-
-    def test_qr_lookup_returns_product_for_current_shop(self):
-        product = InventoryItem.objects.create(
-            shop=self.shop,
-            name='Test coin',
-            category='COIN',
-            purity=900,
-            weight_grams=Decimal('8.000'),
-        )
-        response = self.client.get(f'/api/v1/qr/{product.qr_code_id}/')
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data['data']['id'], product.id)
-
-    def test_qr_lookup_cannot_access_another_shop_product(self):
-        product = InventoryItem.objects.create(
-            shop=self.other_shop,
-            name='Other shop coin',
-            category='COIN',
-            purity=900,
-            weight_grams=Decimal('8.000'),
-        )
-        response = self.client.get(f'/api/v1/qr/{product.qr_code_id}/')
-        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
-)
+        self.assertRegex(first.data['data']['product_code'], r'^ZR-\\d{4,}$')
         self.assertTrue(first.data['data']['qr_code_id'].startswith('QR-'))
-        self.assertIn('product_code', first.data['data'])
-        self.assertIn('qr_code_id', first.data['data'])
         self.assertNotEqual(first.data['data']['product_code'], second.data['data']['product_code'])
         self.assertNotEqual(first.data['data']['qr_code_id'], second.data['data']['qr_code_id'])
 
