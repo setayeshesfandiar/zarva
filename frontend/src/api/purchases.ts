@@ -74,7 +74,7 @@ export async function createPurchase(input: PurchaseInput): Promise<PurchaseResu
         category: input.category,
         quantity: 1,
         weight_grams: input.weight,
-        purity: input.carat,
+        purity: Math.round((input.carat * 1000) / 24),
         ownership_type: "SHOP_OWNED",
       }],
     }),
