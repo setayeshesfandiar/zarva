@@ -29,6 +29,15 @@ class ClosingAndReportsAPITests(APITestCase):
         response = self.client.post('/api/v1/day-closing/reopen/', {}, format='json')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
+    def test_non_owner_cannot_close_or_reopen_day(self):
+        self.user.role = 'STAFF'
+        self.user.save(update_fields=['role'])
+        close_response = self.client.post('/api/v1/day-closing/', {}, format='json')
+        reopen_response = self.client.post('/api/v1/day-closing/reopen/', {}, format='json')
+        self.assertEqual(close_response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(reopen_response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(DailyClosing.objects.filter(shop=self.shop).exists())
+
     def test_reports_endpoint(self):
         response = self.client.get('/api/v1/reports/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
