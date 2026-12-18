@@ -68,6 +68,7 @@ class DailyClosingView(APIView):
                 'id': closing.id, 'summary': closing.summary,
                 'notes': closing.notes, 'closed_at': closing.closed_at,
                 'reopened_at': closing.reopened_at,
+                'reopen_reason': closing.reopen_reason,
             } if closing else None),
             'preview': daily_summary(shop_id, day) if not closing or not closing.is_closed else None,
         }})
@@ -117,9 +118,13 @@ class DailyReopenView(APIView):
         closing = DailyClosing.objects.select_for_update().filter(shop_id=request.user.shop_id, closing_date=day).first()
         if not closing or not closing.is_closed:
             return error('DAY_NOT_CLOSED', 'برای امروز بستن روز فعالی وجود ندارد.', 404)
+        reason = str(request.data.get('reason', '')).strip()
+        if not reason:
+            return error('REOPEN_REASON_REQUIRED', 'ذکر دلیل بازگشایی روز الزامی است.', 400, {'reason': ['این فیلد الزامی است.']})
         closing.reopened_at = timezone.now()
         closing.reopened_by = request.user
-        closing.save(update_fields=['reopened_at', 'reopened_by'])
+        closing.reopen_reason = reason
+        closing.save(update_fields=['reopened_at', 'reopened_by', 'reopen_reason'])
         return Response({'data': {'id': closing.id, 'is_closed': False, 'reopened_at': closing.reopened_at}})
 
 
