@@ -12,6 +12,7 @@ from rest_framework.views import APIView
 from apps.invoices.models import Invoice
 from apps.inventory.models import InventoryItem, InventoryMovement
 from apps.payments.models import Payment
+from apps.shops.models import Shop
 
 from .models import DailyClosing
 
@@ -70,6 +71,7 @@ class DailyClosingView(APIView):
         shop_id = request.user.shop_id
         if not shop_id:
             return error('SHOP_REQUIRED', 'کاربر به فروشگاه متصل نیست.', 403)
+        Shop.objects.select_for_update().get(pk=shop_id)
         day = timezone.localdate()
         existing = DailyClosing.objects.select_for_update().filter(shop_id=shop_id, closing_date=day).first()
         if existing and existing.is_closed:
