@@ -200,12 +200,17 @@ class PaymentOutputSerializer(serializers.ModelSerializer):
 
 class LedgerEntrySerializer(serializers.ModelSerializer):
 
+    invoice_number = serializers.CharField(source='invoice.invoice_number', read_only=True, allow_null=True)
+    invoice_type = serializers.CharField(source='invoice.invoice_type', read_only=True, allow_null=True)
+
     class Meta:
         model = PartyLedgerEntry
         fields = [
             'id',
             'payment',
             'invoice',
+            'invoice_number',
+            'invoice_type',
             'reversal_of',
             'entry_type',
             'component_key',
