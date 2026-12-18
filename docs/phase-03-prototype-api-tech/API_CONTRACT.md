@@ -940,8 +940,8 @@ DRAFT → FINALIZED → REVERSED
 
 ### 8.1 Lifecycle Rules
 
-1. Draft invoices do not affect inventory or account balances. (Draft editing and cancellation endpoints are not currently implemented.)
-2. Draft invoices do not affect inventory or account balances.
+1. Draft invoices do not affect inventory or account balances.
+2. Draft editing and cancellation endpoints are not currently implemented.
 3. Finalized invoices cannot be silently edited or deleted.
 4. Reversal requires a reason and appropriate permission.
 5. Reversal creates compensating inventory and account ledger entries.
@@ -949,21 +949,11 @@ DRAFT → FINALIZED → REVERSED
 7. Finalization and reversal must be atomic database transactions.
 8. An already reversed invoice cannot be reversed again.
 
-### 8.2 Reverse Purchase
+### 8.2 Reverse Invoice
 
 **POST** `/api/v1/invoices/{invoice_id}/reverse/`
 
-Request:
-
-```json
-{
-  "reason": "Incorrect invoice"
-}
-```
-
-### 8.3 Reverse Sale
-
-The same endpoint is used for sales and purchases: **POST** `/api/v1/invoices/{invoice_id}/reverse/`.
+The same endpoint is used for sales and purchases.
 
 Request:
 
@@ -974,19 +964,6 @@ Request:
 ```
 
 The endpoint requires a non-empty `reason` and returns the updated serialized invoice under `data`. The invoice must belong to the authenticated shop.
-
-Example:
-
-```json
-{
-  "data": {
-    "invoice_id": 201,
-    "status": "REVERSED",
-    "reversal_id": 401,
-    "reversed_at": "2026-11-12T12:00:00Z"
-  }
-}
-```
 
 ### 8.4 Reversal Versus Physical Return
 
