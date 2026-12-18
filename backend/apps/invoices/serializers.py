@@ -45,6 +45,14 @@ class InvoiceItemInputSerializer(serializers.Serializer):
         required=False,
     )
 
+    # قیمت توافقی هر گرم فقط برای خرید؛ در صورت عدم ارسال، نرخ روز مبناست.
+    purchase_price_per_gram = serializers.DecimalField(
+        max_digits=16,
+        decimal_places=2,
+        min_value=Decimal('0.01'),
+        required=False,
+    )
+
     # در خرید اجباری است؛ در فروش از محصول خوانده می‌شود.
     purity = serializers.IntegerField(
         min_value=1,
@@ -163,6 +171,18 @@ class InvoiceCreateSerializer(serializers.Serializer):
 
         for index, item in enumerate(items):
             product_id = item.get('product_id')
+
+            if (
+                invoice_type == Invoice.InvoiceType.SALE
+                and item.get('purchase_price_per_gram') is not None
+            ):
+                raise serializers.ValidationError({
+                    'items': {
+                        index: {
+                            'purchase_price_per_gram': 'قیمت خرید دستی فقط در فاکتور خرید قابل ارسال است.'
+                        }
+                    }
+                })
 
             if (
                 invoice_type == Invoice.InvoiceType.PURCHASE
@@ -406,6 +426,14 @@ class InvoiceCreateSerializer(serializers.Serializer):
                 tax_percent=tax_percent,
             )
 
+            purchase_price_per_gram = item_data.get('purchase_price_per_gram')
+            if (
+                invoice_type == Invoice.InvoiceType.PURCHASE
+                and purchase_price_per_gram is not None
+            ):
+                amounts['base_amount'] = money(weight * purchase_price_per_gram)
+                amounts['total_amount'] = amounts['base_amount']
+
             InvoiceItem.objects.create(
                 invoice=invoice,
                 product=product,
@@ -432,6 +460,10 @@ class InvoiceCreateSerializer(serializers.Serializer):
                     'rate_karat': gold_rate.karat,
                     'product_purity': purity,
                     'weight_grams': str(weight),
+                    'purchase_price_per_gram': (
+                        str(purchase_price_per_gram)
+                        if purchase_price_per_gram is not None else None
+                    ),
                     'wage_percent': str(wage_percent),
                     'profit_percent': str(profit_percent),
                     'tax_percent': str(tax_percent),
