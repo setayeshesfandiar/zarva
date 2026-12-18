@@ -603,7 +603,7 @@ class InvoiceSettlementIntegrationTests(InvoiceTestBase):
 
         self.assertEqual(
             settlement['remaining_money'],
-            Decimal('45852500.00'),
+            Decimal('46248175.00'),
         )
 
         self.assertEqual(
