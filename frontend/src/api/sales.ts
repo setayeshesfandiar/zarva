@@ -12,7 +12,7 @@ export interface SaleInput {
   wagePercent: string;
   goldPrice: string;
   received: string;
-  previewTotal: string; // فقط برای Mock
+  previewTotal: string;
   idempotencyKey: string;
 }
 
@@ -22,13 +22,16 @@ export interface SaleResult {
   grand_total_toman: string;
 }
 
+interface InvoiceApi {
+  id: number;
+  invoice_number: string;
+  total_amount: string;
+}
+
 export async function createSale(input: SaleInput): Promise<SaleResult> {
   if (USE_MOCK) {
     await new Promise((r) => setTimeout(r, 600));
-
-    // قطعه‌ی فروخته‌شده در موجودی «فروخته‌شده» می‌شود
     mockMarkSold(input.productId);
-
     const list = JSON.parse(localStorage.getItem("mock_sales") ?? "[]");
     const id = list.length + 1001;
     const result: SaleResult = {
@@ -51,35 +54,23 @@ export async function createSale(input: SaleInput): Promise<SaleResult> {
     return result;
   }
 
-  const today = new Date().toISOString().slice(0, 10);
-  const purity = Math.round((input.carat * 1000) / 24);
-
-  const draft = await api<{ id: number }>("/sales/", {
+  const draft = await api<InvoiceApi>("/invoices/", {
     method: "POST",
     body: JSON.stringify({
+      invoice_type: "SALE",
+      invoice_date: new Date().toISOString().slice(0, 10),
       party_id: input.partyId,
-      invoice_date: today,
-      items: [
-        {
-          product_id: input.productId,
-          description: input.description,
-          purity: purity,
-          weight_grams: input.weight,
-          quantity: 1,
-          wage_percent: input.wagePercent,
-        },
-      ],
-      pricing_snapshot: {
-        gold_price_per_gram_toman: input.goldPrice,
-        reference_purity: 750,
-      },
+      items: [{
+        product_id: input.productId,
+        quantity: 1,
+        weight_grams: input.weight,
+        description: input.description,
+      }],
     }),
   });
 
-  const done = await api<SaleResult>("/sales/" + draft.id + "/finalize/", {
+  const done = await api<InvoiceApi>("/invoices/" + draft.id + "/finalize/", {
     method: "POST",
-    headers: { "Idempotency-Key": input.idempotencyKey + "-finalize" },
-    body: JSON.stringify({ confirm: true }),
   });
 
   if (Number(input.received) > 0) {
@@ -89,13 +80,18 @@ export async function createSale(input: SaleInput): Promise<SaleResult> {
       body: JSON.stringify({
         party_id: input.partyId,
         invoice_id: draft.id,
-        payment_type: "MONEY",
+        method: "MONEY",
         direction: "RECEIVED",
-        amount_toman: input.received,
+        amount_money: input.received,
         payment_method: "CASH",
-        payment_date: today,
+        idempotency_key: input.idempotencyKey + "-payment",
       }),
     });
   }
-  return done;
+
+  return {
+    id: done.id,
+    invoice_number: done.invoice_number,
+    grand_total_toman: done.total_amount,
+  };
 }
