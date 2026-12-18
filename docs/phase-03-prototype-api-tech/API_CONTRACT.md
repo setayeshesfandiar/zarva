@@ -2,13 +2,21 @@
 
 **Project:** Zarva — Gold Shop Management & Accounting System  
 **Document:** API Contract  
-**Version:** 1.2  
+**Version:** 1.3  
 **Status:** Phase 3 Submission — Ready for Team Review  
-**Last Updated:** November 2026
+**Last Updated:** December 2026
 
 ---
 
 ## Change Log
+
+### Version 1.3
+
+- Aligned invoice routes and request fields with the implemented shared invoice API.
+- Documented invoice preview and current draft/finalization behavior.
+- Clarified optional per-line wage override with shop-default fallback.
+- Documented the atomic inventory opening-balance endpoint for the new-item form.
+- Updated reversal and return routes to match the current implementation.
 
 ### Version 1.2
 
