@@ -174,7 +174,7 @@ export async function listAvailableItems(): Promise<StockItem[]> {
         carat: i.carat,
       }));
   }
-  const list = await api<ProductApi[]>("/products/?page_size=100");
+  const list = await fetchAllProducts();
   return list
     .filter((p) => p.available_quantity > 0)
     .map((p) => ({
