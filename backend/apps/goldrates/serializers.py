@@ -34,10 +34,10 @@ class GoldRateSerializer(serializers.ModelSerializer):
         return value
 
     def validate_karat(self, value):
-        if not 1 <= value <= 1000:
-            raise serializers.ValidationError(
-                'عیار باید بین ۱ تا ۱۰۰۰ باشد.'
-            )
+        if value != 18:
+           raise serializers.ValidationError(
+            'نرخ پایه زروا باید بر اساس طلای ۱۸ عیار ثبت شود.'
+        )
         return value
 
 

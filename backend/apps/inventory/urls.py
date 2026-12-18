@@ -7,7 +7,14 @@ from .views import (
     InventoryMovementListView,
     InventoryAdjustmentView,
 )
-
+from .views import (
+    ProductListCreateView,
+    ProductDetailView,
+    InventorySummaryView,
+    InventoryMovementListView,
+    InventoryAdjustmentView,
+    InventoryOpeningBalanceView,
+)
 urlpatterns = [
     path(
         'products/',
@@ -38,4 +45,9 @@ urlpatterns = [
         InventoryAdjustmentView.as_view(),
         name='inventory-adjustment'
     ),
+    path(
+    'inventory/opening-balances/',
+    InventoryOpeningBalanceView.as_view(),
+    name='inventory-opening-balance'
+),
 ]
