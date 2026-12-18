@@ -536,6 +536,8 @@ class InvoiceOutputSerializer(serializers.ModelSerializer):
             'id',
             'invoice_number',
             'invoice_type',
+            'corrects_invoice',
+            'correction_reason',
             'invoice_date',
             'status',
             'party',
