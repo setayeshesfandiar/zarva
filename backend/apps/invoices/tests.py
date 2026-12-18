@@ -41,9 +41,9 @@ class CalculateLineTests(SimpleTestCase):
 
         self.assertEqual(result['base_amount'], Decimal('42500000.00'))
         self.assertEqual(result['wage_amount'], Decimal('4250000.00'))
-        self.assertEqual(result['profit_amount'], Decimal('2975000.00'))
-        self.assertEqual(result['tax_amount'], Decimal('127500.00'))
-        self.assertEqual(result['total_amount'], Decimal('49852500.00'))
+        self.assertEqual(result['profit_amount'], Decimal('3272500.00'))
+        self.assertEqual(result['tax_amount'], Decimal('225675.00'))
+        self.assertEqual(result['total_amount'], Decimal('50248175.00'))
 
     def test_purchase_has_no_wage_profit_or_tax(self):
         result = calculate_line(
@@ -63,7 +63,7 @@ class CalculateLineTests(SimpleTestCase):
         self.assertEqual(result['tax_amount'], Decimal('0.00'))
         self.assertEqual(result['total_amount'], Decimal('42500000.00'))
 
-    def test_sale_tax_is_calculated_on_wage_only(self):
+    def test_sale_tax_is_calculated_on_wage_and_profit(self):
         result = calculate_line(
             invoice_type=Invoice.InvoiceType.SALE,
             weight_grams='5.000',
@@ -76,7 +76,7 @@ class CalculateLineTests(SimpleTestCase):
         )
 
         expected_tax = (
-            result['wage_amount'] * Decimal('3') / Decimal('100')
+            (result['wage_amount'] + result['profit_amount']) * Decimal('3') / Decimal('100')
         ).quantize(Decimal('0.01'))
 
         self.assertEqual(result['tax_amount'], expected_tax)
