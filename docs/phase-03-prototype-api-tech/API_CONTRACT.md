@@ -855,8 +855,11 @@ Based on the shop owner's initial explanation, the proposed calculation model is
 **Step 1 — Base Amount**
 
 ```text
-Base Amount = Weight × Gold Price per Gram
+Rate Purity = Rate Karat × 1000 / 24
+Base Amount = Weight × Gold Price per Gram × Item Purity / Rate Purity
 ```
+
+See section 7.5 for the required units and the 18-karat / 750‰ example.
 
 **Step 2 — Wage**
 
@@ -920,8 +923,9 @@ Input:
 
 - Weight: 5.250 grams
 - Gold price per gram: 8,500,000 Toman
-- Reference purity: 750
-- Item purity: 750
+- Gold-rate karat: 18
+- Converted rate purity: 750‰
+- Item purity: 750‰
 - Wage rate: 7%
 - Profit rate: 7%
 - Wage tax rate: 3%
@@ -972,7 +976,7 @@ Response example after finalization:
 }
 ```
 
-The example assumes no purity adjustment because the item's purity equals the reference purity.
+The example assumes no purity adjustment because the item's purity (750‰) equals the converted rate purity (18-karat × 1000 / 24 = 750‰).
 
 ### 7.5 Purity and Pricing — Units and Conversion
 
