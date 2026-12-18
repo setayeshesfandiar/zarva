@@ -22,6 +22,8 @@ class ShopDetailView(APIView):
         return Response({'data': ShopSerializer(shop).data})
 
     def patch(self, request):
+        if request.user.role != 'OWNER':
+            return Response({'error': {'code': 'OWNER_REQUIRED', 'message': 'فقط مالک فروشگاه اجازه ویرایش تنظیمات را دارد.', 'details': {}}}, status=status.HTTP_403_FORBIDDEN)
         shop = self.get_shop(request)
         if shop is None:
             return Response({'error': {'code': 'SHOP_NOT_FOUND', 'message': 'فروشگاه فعالی برای حساب پیدا نشد.', 'details': {}}}, status=status.HTTP_404_NOT_FOUND)
