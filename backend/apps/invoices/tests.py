@@ -8,6 +8,7 @@ from django.test import SimpleTestCase, TestCase
 from rest_framework.test import APIClient
 
 from apps.shops.models import Shop
+from apps.goldrates.models import GoldRate
 from apps.parties.models import Party
 from apps.inventory.models import InventoryItem, InventoryMovement
 from apps.invoices.models import Invoice, InvoiceItem
@@ -888,3 +889,84 @@ class InvoiceAPICrossShopIsolationTests(InvoiceTestBase):
             self.invoice.status,
             Invoice.Status.FINALIZED,
         )
+
+
+class InvoicePreviewAPITests(InvoiceTestBase):
+
+    def setUp(self):
+        super().setUp()
+        self.shop.default_wage_percent = Decimal('10')
+        self.shop.default_profit_percent = Decimal('7')
+        self.shop.default_tax_percent = Decimal('10')
+        self.shop.save()
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+        GoldRate.objects.create(
+            shop=self.shop,
+            rate_per_gram=Decimal('8500000'),
+            karat=18,
+            created_by=self.user,
+        )
+
+    def test_sale_preview_uses_shop_formula_without_writing(self):
+        response = self.client.post(
+            '/api/v1/invoices/preview/',
+            {
+                'invoice_type': 'SALE',
+                'party_id': self.party.id,
+                'items': [{
+                    'product_id': self.product.id,
+                    'quantity': 1,
+                    'weight_grams': '5.000',
+                }],
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(
+            response.data['data']['totals']['total_amount'],
+            '51000000.00',
+        )
+        self.assertEqual(Invoice.objects.count(), 0)
+        self.assertEqual(InventoryMovement.objects.count(), 0)
+
+    def test_purchase_preview_has_no_wage_profit_or_tax(self):
+        response = self.client.post(
+            '/api/v1/invoices/preview/',
+            {
+                'invoice_type': 'PURCHASE',
+                'party_id': self.party.id,
+                'items': [{
+                    'item_name': 'طلای خریداری‌شده',
+                    'category': 'MELTED_GOLD',
+                    'purity': 750,
+                    'quantity': 1,
+                    'weight_grams': '5.000',
+                }],
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        totals = response.data['data']['totals']
+        self.assertEqual(totals['wage_total'], '0.00')
+        self.assertEqual(totals['profit_total'], '0.00')
+        self.assertEqual(totals['tax_total'], '0.00')
+        self.assertEqual(totals['total_amount'], '42500000.00')
+
+    def test_preview_requires_gold_rate(self):
+        GoldRate.objects.all().delete()
+        response = self.client.post(
+            '/api/v1/invoices/preview/',
+            {
+                'invoice_type': 'SALE',
+                'party_id': self.party.id,
+                'items': [{
+                    'product_id': self.product.id,
+                    'quantity': 1,
+                    'weight_grams': '1.000',
+                }],
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data['error']['code'], 'GOLD_RATE_NOT_FOUND')
