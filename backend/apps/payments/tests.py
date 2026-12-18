@@ -740,6 +740,16 @@ class PaymentHTTPAPITests(TestCase):
         )
         self.assertEqual(Payment.objects.count(), 0)
 
+
+    def test_validation_errors_use_standard_error_envelope(self):
+        payload = self.money_payload()
+        payload.pop('payment_method')
+        response = self.client.post(self.url, payload, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(set(response.data['error']), {'code', 'message', 'details'})
+        self.assertEqual(response.data['error']['code'], 'INVALID_PAYMENT')
+        self.assertIn('payment_method', response.data['error']['details'])
+
 class PartyStatementAPITests(TestCase):
 
     def setUp(self):
