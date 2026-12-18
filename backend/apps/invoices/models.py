@@ -44,6 +44,16 @@ class Invoice(models.Model):
         default=Status.DRAFT,
     )
 
+    corrects_invoice = models.ForeignKey(
+        'self',
+        on_delete=models.PROTECT,
+        related_name='correction_invoices',
+        null=True,
+        blank=True,
+    )
+
+    correction_reason = models.TextField(blank=True, default='')
+
     party = models.ForeignKey(
         'parties.Party',
         on_delete=models.PROTECT,
