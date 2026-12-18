@@ -640,3 +640,46 @@ class InventoryAPITests(APITestCase):
                 name='موجودی نامعتبر'
             ).exists()
         )
+
+class ProductIdentifierAndQrAPITests(APITestCase):
+    def setUp(self):
+        self.shop = Shop.objects.create(name='فروشگاه شناسه کالا')
+        self.user = User.objects.create_user(
+            username='product_identifier_test',
+            password='TestPass123!',
+            full_name='تست',
+            shop=self.shop,
+        )
+        self.client.force_authenticate(user=self.user)
+
+    def test_product_gets_unique_code_and_qr_id(self):
+        payload = {
+            'name': 'طلای آبشده تست',
+            'category': 'MELTED_GOLD',
+            'purity': 750,
+            'weight_grams': '1.250',
+            'ownership_type': 'SHOP_OWNED',
+        }
+        first = self.client.post('/api/v1/products/', payload, format='json')
+        second = self.client.post('/api/v1/products/', payload, format='json')
+
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(second.status_code, status.HTTP_201_CREATED)
+        self.assertRegex(first.data['data']['product_code'], r'^ZR-\\d{4,}$')
+        self.assertTrue(first.data['data']['qr_code_id'].startswith('QR-'))
+        self.assertNotEqual(
+            first.data['data']['product_code'],
+            second.data['data']['product_code'],
+        )
+
+    def test_qr_lookup_returns_product_for_current_shop(self):
+        product = InventoryItem.objects.create(
+            shop=self.shop,
+            name='سکه تست',
+            category='COIN',
+            purity=900,
+            weight_grams=Decimal('8.000'),
+        )
+        response = self.client.get(f'/api/v1/qr/{product.qr_code_id}/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['data']['id'], product.id)
