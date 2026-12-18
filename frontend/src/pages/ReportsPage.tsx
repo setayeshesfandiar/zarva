@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import Decimal from "decimal.js";
 import { api } from "../api/client";
 import { listInvoices, type Invoice } from "../api/invoices";
-import { listClosedDates } from "../api/closing";
 import { messageFor } from "../api/errors";
 import { Badge, Card, PageHeader, btnSecondary } from "../components/ui";
 import { formatDate, formatToman } from "../utils/format";
@@ -74,11 +73,11 @@ interface ReportApi {
   purchases: { count: number; total: string };
   payments: { money_received: string; money_paid: string };
   inventory_movements: { weight_delta_grams: string };
+  closed_dates: string[];
 }
 
 export default function ReportsPage() {
   const [invoices, setInvoices] = useState<Invoice[] | null>(null);
-  const [closedDates, setClosedDates] = useState<string[] | null>(null);
   const [error, setError] = useState("");
   const [range, setRange] = useState<RangeKey>("WEEK");
   const [summary, setSummary] = useState<ReportApi | null>(null);
@@ -95,9 +94,6 @@ export default function ReportsPage() {
     listInvoices()
       .then(setInvoices)
       .catch((e) => setError(messageFor(e)));
-    listClosedDates()
-      .then(setClosedDates)
-      .catch(() => undefined);
     const dateFrom = dayKey(rangeStart("WEEK"));
     const dateTo = dayKey(new Date());
     api<ReportApi>(`/reports/?date_from=${dateFrom}&date_to=${dateTo}`)
@@ -114,12 +110,13 @@ export default function ReportsPage() {
 
   // ---- بازه‌ی انتخاب‌شده ----
   const start = rangeStart(range).getTime();
-  const inRange = trades.filter((i) => new Date(i.created_at).getTime() >= start);
+  const startKey = dayKey(rangeStart(range));
+  const inRange = trades.filter((i) => (i.invoice_date ?? dayKey(new Date(i.created_at))) >= startKey);
 
   const rowMap = new Map<string, DayRow>();
 
   for (const inv of inRange) {
-    const key = dayKey(new Date(inv.created_at));
+    const key = inv.invoice_date ?? dayKey(new Date(inv.created_at));
     let row = rowMap.get(key);
     if (!row) {
       row = { key: key, buys: 0, sales: 0, rial: new Decimal(0), gold: new Decimal(0) };
@@ -146,7 +143,7 @@ export default function ReportsPage() {
     const key = dayKey(addDays(weekStart, i));
     let total = new Decimal(0);
     for (const inv of trades) {
-      if (inv.kind === "SALE" && dayKey(new Date(inv.created_at)) === key) {
+      if (inv.kind === "SALE" && (inv.invoice_date ?? dayKey(new Date(inv.created_at))) === key) {
         total = total.plus(inv.grand_total_toman);
       }
     }
@@ -291,9 +288,9 @@ export default function ReportsPage() {
                   <td className="px-3 py-3.5">{formatToman(r.rial.toString())}</td>
                   <td className="px-3 py-3.5">{gramText(r.gold)}</td>
                   <td className="px-3 py-3.5">
-                    {closedDates === null ? (
+                    {!summary ? (
                       "—"
-                    ) : closedDates.includes(r.key) ? (
+                    ) : summary.closed_dates.includes(r.key) ? (
                       <Badge tone="success">بسته‌شده</Badge>
                     ) : (
                       <Badge tone="warning">باز</Badge>
