@@ -109,9 +109,12 @@ export default function ReportsPage() {
   );
 
   // ---- بازه‌ی انتخاب‌شده ----
-  const start = rangeStart(range).getTime();
   const startKey = dayKey(rangeStart(range));
-  const inRange = trades.filter((i) => (i.invoice_date ?? dayKey(new Date(i.created_at))) >= startKey);
+  const endKey = dayKey(new Date());
+  const inRange = trades.filter((i) => {
+    const invoiceDay = i.invoice_date ?? dayKey(new Date(i.created_at));
+    return invoiceDay >= startKey && invoiceDay <= endKey;
+  });
 
   const rowMap = new Map<string, DayRow>();
 
