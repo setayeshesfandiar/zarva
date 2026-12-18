@@ -8,6 +8,7 @@ export interface Invoice {
   invoice_number: string;
   kind: InvoiceKind;
   party_name: string;
+  party_id?: number;
   created_at: string;
   grand_total_toman: string;
   received_toman: string;
@@ -84,6 +85,7 @@ interface InvoiceApi {
   invoice_number: string;
   invoice_type: "SALE" | "PURCHASE";
   status: "DRAFT" | "FINALIZED" | "REVERSED";
+  party: number | null;
   party_name: string | null;
   items: InvoiceItemApi[];
   rate_snapshot?: { rate_per_gram?: string };
@@ -100,6 +102,7 @@ function fromApi(inv: InvoiceApi): Invoice {
     invoice_number: inv.invoice_number,
     kind: inv.invoice_type,
     party_name: inv.party_name ?? "—",
+    party_id: inv.party ?? undefined,
     created_at: inv.created_at,
     grand_total_toman: inv.total_amount,
     received_toman: inv.paid_amount ?? "0",
