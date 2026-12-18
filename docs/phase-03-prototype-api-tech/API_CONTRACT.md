@@ -974,24 +974,51 @@ Response example after finalization:
 
 The example assumes no purity adjustment because the item's purity equals the reference purity.
 
-### 7.5 Purity and Pricing
+### 7.5 Purity and Pricing — Units and Conversion
 
-The pricing snapshot must include the reference purity used for the gold price.
+The API uses two different purity scales. They are **not interchangeable**:
 
-If the item's purity differs from the reference purity, the backend must apply an explicit conversion policy.
+| Field | Meaning | Unit / scale | Example for 18-karat gold |
+|---|---|---|---:|
+| `karat` (stored on the gold-rate record and exposed as `rate_karat` in the calculation snapshot) | Karat of the published gold rate | Karat out of 24 | `18` |
+| `purity` (product or invoice-line purity) | Fineness of the item | Parts per thousand (‰) | `750` |
 
-A proposed conversion model is:
+The backend converts the rate's karat value to the same parts-per-thousand scale before comparing it with the item's purity:
 
 ```text
-Purity Factor = Item Purity / Reference Purity
+rate_purity = rate_karat × 1000 / 24
 
-Adjusted Base Amount =
-Weight × Gold Price per Gram × Purity Factor
+Base Amount =
+  weight_grams
+  × rate_per_gram
+  × item_purity
+  / rate_purity
 ```
 
-This formula is a proposed technical model only. It must be confirmed for each applicable gold category before production use.
+For an 18-karat rate and an 18-karat item:
 
-The backend must not silently assume that all product categories use identical purity conversion rules.
+```text
+rate_karat = 18
+rate_purity = 18 × 1000 / 24 = 750
+item_purity = 750
+
+purity_factor = 750 / 750 = 1
+```
+
+Therefore, the frontend must send/store the gold-rate karat as `18` and the product or invoice-line purity as `750`. **Do not send `750` as `karat`, and do not send `18` as item `purity`.**
+
+For example, with weight `5.250` grams and a rate of `8,500,000` Toman per gram:
+
+```text
+Base Amount = 5.250 × 8,500,000 × 750 / 750
+            = 44,625,000 Toman
+```
+
+The backend implementation in `calculate_line` uses this conversion. A client must not calculate or submit an authoritative line total; the backend calculates it using the stored gold-rate karat and the item's per-thousand purity.
+
+The rate snapshot must preserve the original `karat` value from the gold-rate record. The line calculation snapshot must preserve `rate_karat` and `product_purity` with the units defined above, so historical calculations remain reproducible.
+
+This unit conversion defines the technical scale only. Any category-specific pricing policy or business exception must be explicitly approved and documented; the backend must not silently apply a different conversion.
 
 ### 7.6 Calculation Snapshot
 
