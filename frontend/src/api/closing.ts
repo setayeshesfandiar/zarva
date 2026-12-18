@@ -44,24 +44,26 @@ function writeClosings(list: DailyClosing[]) {
   localStorage.setItem(KEY, JSON.stringify(list));
 }
 
+interface ClosingSummaryApi {
+  invoices?: {
+    sales_count?: number;
+    purchase_count?: number;
+    sales_total?: string;
+    purchase_total?: string;
+  };
+  payments?: {
+    money_received?: string;
+    money_paid?: string;
+  };
+  inventory_movements?: {
+    weight_delta_grams?: string;
+  };
+}
+
 interface ClosingApi {
   id: number;
   date: string;
-  summary: {
-    invoices?: {
-      sales_count?: number;
-      purchase_count?: number;
-      sales_total?: string;
-      purchase_total?: string;
-    };
-    payments?: {
-      money_received?: string;
-      money_paid?: string;
-    };
-    inventory_movements?: {
-      weight_delta_grams?: string;
-    };
-  };
+  summary: ClosingSummaryApi;
   closed_at: string;
   reopened_at: string | null;
 }
@@ -70,33 +72,37 @@ interface ClosingStatusApi {
   date: string;
   is_closed: boolean;
   closing: ClosingApi | null;
+  preview: ClosingSummaryApi | null;
+}
+
+function snapshotFromSummary(summary: ClosingSummaryApi): ClosingSnapshot {
+  const invoices = summary.invoices ?? {};
+  const payments = summary.payments ?? {};
+  const inventory = summary.inventory_movements ?? {};
+  const received = payments.money_received ?? "0";
+  const paid = payments.money_paid ?? "0";
+  return {
+    purchase_count: invoices.purchase_count ?? 0,
+    purchase_total: invoices.purchase_total ?? "0",
+    sale_count: invoices.sales_count ?? 0,
+    sale_total: invoices.sales_total ?? "0",
+    received_total: received,
+    paid_total: paid,
+    rial_turnover: new Decimal(received).minus(paid).toString(),
+    gold_turnover: inventory.weight_delta_grams ?? "0",
+    // The backend does not currently calculate an inventory discrepancy.
+    discrepancy: null,
+  };
 }
 
 function fromApi(closing: ClosingApi): DailyClosing {
-  const invoices = closing.summary.invoices ?? {};
-  const payments = closing.summary.payments ?? {};
-  const inventory = closing.summary.inventory_movements ?? {};
-  const received = payments.money_received ?? "0";
-  const paid = payments.money_paid ?? "0";
   return {
     id: closing.id,
     closing_date: closing.date,
     closed_at: closing.closed_at,
     reopened_at: closing.reopened_at ?? undefined,
     status: closing.reopened_at ? "REOPENED" : "CLOSED",
-    snapshot: {
-      purchase_count: invoices.purchase_count ?? 0,
-      purchase_total: invoices.purchase_total ?? "0",
-      sale_count: invoices.sales_count ?? 0,
-      sale_total: invoices.sales_total ?? "0",
-      received_total: received,
-      paid_total: paid,
-      rial_turnover: new Decimal(received).minus(paid).toString(),
-      gold_turnover: inventory.weight_delta_grams ?? "0",
-      // The backend does not currently calculate an inventory discrepancy.
-      // Keep this unknown instead of incorrectly reporting "no discrepancy".
-      discrepancy: null,
-    },
+    snapshot: snapshotFromSummary(closing.summary),
   };
 }
 
@@ -108,6 +114,23 @@ export async function listTodayClosings(): Promise<DailyClosing[]> {
   }
   const status = await api<ClosingStatusApi>("/day-closing/");
   return status.closing ? [fromApi({ ...status.closing, date: status.date })] : [];
+}
+
+export async function getTodayClosingStatus(): Promise<{
+  closing: DailyClosing | null;
+  preview: ClosingSnapshot | null;
+}> {
+  if (USE_MOCK) {
+    const closings = await listTodayClosings();
+    return { closing: closings[0] ?? null, preview: null };
+  }
+  const status = await api<ClosingStatusApi>("/day-closing/");
+  return {
+    closing: status.closing
+      ? fromApi({ ...status.closing, date: status.date })
+      : null,
+    preview: status.preview ? snapshotFromSummary(status.preview) : null,
+  };
 }
 
 export async function closeDay(
