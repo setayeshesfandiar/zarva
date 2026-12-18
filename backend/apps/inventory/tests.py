@@ -667,7 +667,7 @@ class ProductIdentifierAndQrAPITests(APITestCase):
 
         self.assertEqual(first.status_code, status.HTTP_201_CREATED)
         self.assertEqual(second.status_code, status.HTTP_201_CREATED)
-        self.assertRegex(first.data['data']['product_code'], r'^ZR-\d{4,}
+        self.assertRegex(first.data['data']['product_code'], r'^ZR-\d{4,}$')
         self.assertTrue(first.data['data']['qr_code_id'].startswith('QR-'))
         self.assertNotEqual(first.data['data']['product_code'], second.data['data']['product_code'])
         self.assertNotEqual(first.data['data']['qr_code_id'], second.data['data']['qr_code_id'])
