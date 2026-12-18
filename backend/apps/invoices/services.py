@@ -60,12 +60,14 @@ def calculate_line(
         base_amount * Decimal(str(wage_percent)) / Decimal("100")
     )
 
+    profit_base = base_amount + wage_amount
     profit_amount = money(
-        base_amount * Decimal(str(profit_percent)) / Decimal("100")
+        profit_base * Decimal(str(profit_percent)) / Decimal("100")
     )
 
+    tax_base = wage_amount + profit_amount
     tax_amount = money(
-        wage_amount * Decimal(str(tax_percent)) / Decimal("100")
+        tax_base * Decimal(str(tax_percent)) / Decimal("100")
     )
 
     total_amount = money(
