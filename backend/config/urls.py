@@ -8,6 +8,7 @@ urlpatterns = [
     path('admin/', admin.site.urls),
 
     path('api/v1/auth/', include('apps.accounts.urls')),
+    path('api/v1/shop/', include('apps.shops.urls')),
     path('api/v1/parties/', include('apps.parties.urls')),
     path('api/v1/', include('apps.inventory.urls')),
     path('api/v1/', include('apps.goldrates.urls')),
