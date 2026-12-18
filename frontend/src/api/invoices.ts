@@ -112,7 +112,12 @@ function fromApi(inv: InvoiceApi): Invoice {
 
 export async function listInvoices(): Promise<Invoice[]> {
   if (!USE_MOCK_INVOICES) {
-    const list = await api<InvoiceApi[]>("/invoices/?page_size=100");
+    const list: InvoiceApi[] = [];
+    for (let page = 1; page <= 1000; page += 1) {
+      const batch = await api<InvoiceApi[]>(`/invoices/?page_size=100&page=${page}`);
+      list.push(...batch);
+      if (batch.length < 100) break;
+    }
     return list
       .filter((inv) => inv.status === "FINALIZED")
       .map(fromApi)
