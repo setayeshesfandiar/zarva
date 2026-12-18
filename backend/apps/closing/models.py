@@ -11,6 +11,7 @@ class DailyClosing(models.Model):
     closed_at = models.DateTimeField(auto_now_add=True)
     reopened_at = models.DateTimeField(null=True, blank=True)
     reopened_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name='reopened_daily_closings')
+    reopen_reason = models.TextField(blank=True, default='')
 
     class Meta:
         ordering = ['-closing_date', '-id']
