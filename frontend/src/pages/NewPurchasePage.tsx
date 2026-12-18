@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import Decimal from "decimal.js";
 import { listSuppliers, type Party } from "../api/parties";
-import { CATEGORIES, createPurchase, type PurchaseResult } from "../api/purchases";
+import { CATEGORIES, createPurchase, previewPurchase, type PurchaseResult } from "../api/purchases";
 import { messageFor } from "../api/errors";
 import {
   Badge,
@@ -13,7 +13,6 @@ import {
   btnSecondary,
   inputClass,
 } from "../components/ui";
-import { calcPurchase } from "../utils/calc";
 import {
   formatToman,
   isNonNegativeDecimal,
@@ -47,6 +46,9 @@ export default function NewPurchasePage() {
   const [weight, setWeight] = useState("");
   const [carat, setCarat] = useState(defaultCarat());
   const [price, setPrice] = useState("");
+  const [previewTotal, setPreviewTotal] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState("");
   const [paid, setPaid] = useState("0");
 
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -63,13 +65,51 @@ export default function NewPurchasePage() {
 
   const today = formatLongDate();
 
-  const total = useMemo(() => {
-    const w = normalizeNumber(weight);
-    const p = normalizeNumber(price);
-    if (!isValidWeight(w)) return null;
-    if (!isPositiveInteger(p)) return null;
-    return calcPurchase(w, p);
-  }, [weight, price]);
+  const total = previewTotal;
+
+  useEffect(() => {
+    const normalizedWeight = normalizeNumber(weight);
+    const normalizedCarat = normalizeNumber(carat);
+    const normalizedPrice = normalizeNumber(price);
+    const categoryInfo = CATEGORIES.find((item) => item.value === category);
+
+    setPreviewTotal(null);
+    setPreviewError("");
+
+    if (
+      !categoryInfo ||
+      !isValidWeight(normalizedWeight) ||
+      !isValidCarat(normalizedCarat) ||
+      (price.trim() !== "" && !isPositiveInteger(normalizedPrice))
+    ) {
+      setPreviewLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setPreviewLoading(true);
+
+    previewPurchase({
+      category: categoryInfo.value,
+      categoryLabel: categoryInfo.label,
+      carat: Number(normalizedCarat),
+      weight: normalizedWeight,
+      ...(price.trim() !== "" ? { purchasePricePerGram: normalizedPrice } : {}),
+    })
+      .then((result) => {
+        if (!cancelled) setPreviewTotal(result.totals.total_amount);
+      })
+      .catch((error) => {
+        if (!cancelled) setPreviewError(messageFor(error));
+      })
+      .finally(() => {
+        if (!cancelled) setPreviewLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [category, weight, carat, price]);
 
   const paidValue = normalizeNumber(paid);
   let remaining = "";
@@ -87,7 +127,9 @@ export default function NewPurchasePage() {
     if (category === "") e.category = "نوع طلا را انتخاب کنید";
     if (!isValidWeight(normalizeNumber(weight))) e.weight = "وزن معتبر وارد کنید";
     if (!isValidCarat(normalizeNumber(carat))) e.carat = "عیار معتبر نیست";
-    if (!isPositiveInteger(normalizeNumber(price))) e.price = "قیمت معتبر وارد کنید";
+    if (price.trim() !== "" && !isPositiveInteger(normalizeNumber(price))) {
+      e.price = "قیمت باید عدد صحیح و بزرگ‌تر از صفر باشد";
+    }
     if (!isNonNegativeDecimal(paidValue)) {
       e.paid = "مبلغ نامعتبر است";
     } else if (total && new Decimal(paidValue).gt(total)) {
@@ -102,7 +144,10 @@ export default function NewPurchasePage() {
     const errs = validate();
     setErrors(errs);
     if (Object.keys(errs).length > 0) return;
-    if (!total) return;
+    if (!total) {
+      setServerError(previewError || "برای ثبت فاکتور، ابتدا پیش‌نمایش مبلغ باید محاسبه شود.");
+      return;
+    }
 
     const supplier = suppliers.find((p) => String(p.id) === supplierId);
     const cat = CATEGORIES.find((c) => c.value === category);
@@ -117,7 +162,9 @@ export default function NewPurchasePage() {
         categoryLabel: cat.label,
         carat: Number(normalizeNumber(carat)),
         weight: normalizeNumber(weight),
-        goldPrice: normalizeNumber(price),
+        ...(price.trim() !== ""
+          ? { purchasePricePerGram: normalizeNumber(price) }
+          : {}),
         paid: paidValue,
         total: total,
         idempotencyKey: keyRef.current,
@@ -245,12 +292,15 @@ export default function NewPurchasePage() {
                 inputMode="numeric"
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
-                placeholder="مثلاً ۷٬۳۰۰٬۰۰۰"
+                placeholder="خالی = استفاده از نرخ روز"
                 className={inputClass}
               />
             </Field>
           </div>
 
+          <div className="text-xs text-muted">
+            قیمت هر گرم اختیاری است؛ اگر وارد نشود، نرخ روز طلا مبنای محاسبه خواهد بود.
+          </div>
           <div className="text-xs text-muted">
             شناسه یکتا و شناسنامه دیجیتال قطعه پس از ثبت نهایی ساخته می‌شود.
           </div>
@@ -279,7 +329,11 @@ export default function NewPurchasePage() {
         <aside className="flex-1 min-w-[280px] flex flex-col gap-4">
           <div className="bg-forest text-ivory rounded-2xl p-6 flex flex-col gap-3.5">
             <div className="text-base font-bold">خلاصه فاکتور</div>
-            <SummaryRow label="ارزش طلا" value={total ? formatToman(total) : "—"} />
+            <SummaryRow
+              label="ارزش طلا"
+              value={previewLoading ? "در حال محاسبه..." : total ? formatToman(total) : "—"}
+            />
+            {previewError && <div className="text-xs text-red-200">{previewError}</div>}
             <div className="h-px bg-gold" />
             <div className="flex justify-between text-lg font-bold">
               <span>جمع کل</span>
