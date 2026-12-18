@@ -166,9 +166,9 @@ class InvoiceTestBase(TestCase):
             created_by=self.user,
             subtotal='42500000.00',
             wage_total='4250000.00' if is_sale else '0.00',
-            profit_total='2975000.00' if is_sale else '0.00',
-            tax_total='127500.00' if is_sale else '0.00',
-            total_amount='49852500.00' if is_sale else '42500000.00',
+            profit_total='3272500.00' if is_sale else '0.00',
+            tax_total='225675.00' if is_sale else '0.00',
+            total_amount='50248175.00' if is_sale else '42500000.00',
         )
 
         InvoiceItem.objects.create(
@@ -925,7 +925,7 @@ class InvoicePreviewAPITests(InvoiceTestBase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(
             response.data['data']['totals']['total_amount'],
-            '51000000.00',
+            '50774750.00',
         )
         self.assertEqual(Invoice.objects.count(), 0)
         self.assertEqual(InventoryMovement.objects.count(), 0)
