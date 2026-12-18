@@ -10,6 +10,11 @@
 
 ## Change Log
 
+### Version 1.4
+
+- Added optional per-line manual purchase price per gram, with market-rate fallback.
+- Documented purchase preview, persistence, and output behavior for manual pricing.
+
 ### Version 1.3
 
 - Aligned invoice routes and request fields with the implemented shared invoice API.
@@ -802,10 +807,13 @@ For a **purchase**, each item must contain:
 | `weight_grams` | Required decimal, up to 3 places, at least 0.001 |
 | `quantity` | Required positive integer |
 | `ownership_type` | Optional; defaults to `SHOP_OWNED` |
+| `purchase_price_per_gram` | Optional decimal in Toman, minimum 0.01, up to 2 decimal places; applies only to purchases |
 | `owner_party_id` | Required for `CONSIGNED`; must belong to this shop |
 | `description` | Optional |
 
-`product_id` is not accepted for purchase items. `wage_percent` is not applicable to purchases and is rejected if supplied.
+`product_id` is not accepted for purchase items. `wage_percent` is not applicable to purchases and is rejected if supplied. `purchase_price_per_gram` is not applicable to sales and is rejected if supplied.
+
+For purchases, if `purchase_price_per_gram` is supplied, the backend calculates the line base amount as `weight_grams × purchase_price_per_gram` (rounded to two monetary decimal places). This negotiated price is used for both preview and invoice creation, and is preserved in the line's `calculation_snapshot` and returned as `purchase_price_per_gram`. If omitted, the existing market gold-rate and purity conversion calculation remains in effect. The field represents the price of one gram in Toman, not the total line amount.
 
 A successful create returns HTTP 201 with the serialized invoice under `data`, including its ID, invoice number, type, status (`DRAFT`), items, calculation totals, and snapshots.
 
@@ -821,7 +829,7 @@ For sales:
 - Preview and invoice creation use the same per-line wage rule.
 - The applied values and calculation results are stored on each invoice line and in its calculation snapshot.
 
-For purchases, wage, profit, and tax are zero in the current implementation.
+For purchases, wage, profit, and tax are zero. An optional `purchase_price_per_gram` overrides the market-rate-derived base amount for that purchase line only; if omitted, the existing market-rate calculation is used. The selected manual price is preserved in the calculation snapshot.
 
 The backend selects the latest gold-rate record whose `effective_at` is not in the future. The client must not send `gold_price_per_gram_toman`, `reference_purity`, or a client-calculated total as authoritative input.
 
