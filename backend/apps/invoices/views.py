@@ -1,4 +1,5 @@
 
+from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 
@@ -303,3 +304,90 @@ class InvoiceReverseView(APIView):
         return Response({
             'data': InvoiceOutputSerializer(invoice).data,
         })
+
+
+class InvoiceReturnView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, invoice_id):
+        serializer = serializers.Serializer(data=request.data)
+        serializer.fields['reason'] = serializers.CharField(
+            allow_blank=False, trim_whitespace=True, max_length=1000
+        )
+        if not serializer.is_valid():
+            return error_response(
+                'INVALID_INPUT', 'علت مرجوعی معتبر نیست.',
+                status.HTTP_400_BAD_REQUEST, serializer.errors
+            )
+        try:
+            invoice = reverse_invoice(
+                invoice_id, request.user,
+                f"مرجوعی کامل: {serializer.validated_data['reason']}"
+            )
+        except Invoice.DoesNotExist:
+            return error_response('INVOICE_NOT_FOUND', 'فاکتور پیدا نشد.', status.HTTP_404_NOT_FOUND)
+        except ValueError as exc:
+            return error_response('INVOICE_RETURN_FAILED', str(exc), status.HTTP_409_CONFLICT)
+        invoice = get_invoice_queryset().get(id=invoice.id, shop_id=request.user.shop_id)
+        return Response({'data': InvoiceOutputSerializer(invoice).data})
+
+
+class InvoiceCorrectionView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request, invoice_id):
+        original = get_invoice_queryset().filter(
+            id=invoice_id, shop_id=request.user.shop_id
+        ).first()
+        if original is None:
+            return error_response('INVOICE_NOT_FOUND', 'فاکتور پیدا نشد.', status.HTTP_404_NOT_FOUND)
+        if original.status != Invoice.Status.FINALIZED:
+            return error_response('INVOICE_NOT_CORRECTABLE', 'فقط فاکتور نهایی‌شده قابل اصلاح است.', status.HTTP_409_CONFLICT)
+
+        reason = str(request.data.get('reason', '')).strip()
+        replacement_data = request.data.get('replacement')
+        if not reason or not isinstance(replacement_data, dict):
+            return error_response(
+                'INVALID_INPUT',
+                'علت اصلاح و اطلاعات فاکتور جایگزین الزامی است.',
+                status.HTTP_400_BAD_REQUEST,
+                {'reason': ['الزامی است.'], 'replacement': ['باید یک شیء فاکتور معتبر باشد.']}
+            )
+
+        replacement_serializer = InvoiceCreateSerializer(
+            data=replacement_data, context={'request': request}
+        )
+        if not replacement_serializer.is_valid():
+            return error_response(
+                'INVALID_REPLACEMENT_INVOICE',
+                'اطلاعات فاکتور اصلاحی معتبر نیست.',
+                status.HTTP_400_BAD_REQUEST,
+                replacement_serializer.errors
+            )
+
+        try:
+            reverse_invoice(invoice_id, request.user, f"اصلاح فاکتور: {reason}")
+            corrected = replacement_serializer.save()
+            corrected.corrects_invoice = original
+            corrected.correction_reason = reason
+            corrected.save(update_fields=['corrects_invoice', 'correction_reason', 'updated_at'])
+        except Invoice.DoesNotExist:
+            return error_response('INVOICE_NOT_FOUND', 'فاکتور پیدا نشد.', status.HTTP_404_NOT_FOUND)
+        except (ValueError, serializers.ValidationError) as exc:
+            details = getattr(exc, 'detail', {})
+            return error_response(
+                'INVOICE_CORRECTION_FAILED',
+                str(exc),
+                status.HTTP_409_CONFLICT,
+                details
+            )
+
+        corrected = get_invoice_queryset().get(id=corrected.id, shop_id=request.user.shop_id)
+        reversed_original = get_invoice_queryset().get(id=original.id, shop_id=request.user.shop_id)
+        return Response({
+            'data': {
+                'original_invoice': InvoiceOutputSerializer(reversed_original).data,
+                'corrected_invoice': InvoiceOutputSerializer(corrected).data,
+            }
+        }, status=status.HTTP_201_CREATED)
