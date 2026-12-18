@@ -970,3 +970,67 @@ class InvoicePreviewAPITests(InvoiceTestBase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.data['error']['code'], 'GOLD_RATE_NOT_FOUND')
+
+    def test_sale_preview_uses_per_item_wage_override(self):
+        response = self.client.post(
+            '/api/v1/invoices/preview/',
+            {
+                'invoice_type': 'SALE',
+                'party_id': self.party.id,
+                'items': [{
+                    'product_id': self.product.id,
+                    'quantity': 1,
+                    'weight_grams': '5.000',
+                    'wage_percent': '7.00',
+                }],
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        item = response.data['data']['items'][0]
+        self.assertEqual(item['wage_percent'], '7.00')
+        self.assertEqual(item['wage_amount'], '2975000.00')
+        self.assertEqual(response.data['data']['totals']['total_amount'], '49045000.00')
+
+    def test_create_sale_persists_per_item_wage_override(self):
+        response = self.client.post(
+            '/api/v1/invoices/',
+            {
+                'invoice_type': 'SALE',
+                'party_id': self.party.id,
+                'items': [{
+                    'product_id': self.product.id,
+                    'quantity': 1,
+                    'weight_grams': '5.000',
+                    'wage_percent': '7.00',
+                }],
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        item = InvoiceItem.objects.get(invoice_id=response.data['data']['id'])
+        self.assertEqual(item.wage_percent, Decimal('7.00'))
+        self.assertEqual(item.wage_amount, Decimal('2975000.00'))
+
+    def test_purchase_rejects_wage_percent_input(self):
+        response = self.client.post(
+            '/api/v1/invoices/preview/',
+            {
+                'invoice_type': 'PURCHASE',
+                'party_id': self.party.id,
+                'items': [{
+                    'item_name': 'طلای خریداری‌شده',
+                    'category': 'MELTED_GOLD',
+                    'purity': 750,
+                    'quantity': 1,
+                    'weight_grams': '5.000',
+                    'wage_percent': '7.00',
+                }],
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('wage_percent', response.data['error']['details']['items']['0'])
