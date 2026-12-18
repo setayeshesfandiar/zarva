@@ -53,6 +53,14 @@ class InvoiceItemInputSerializer(serializers.Serializer):
         required=False,
     )
 
+    # قیمت توافقی هر گرم فقط برای خرید؛ در صورت عدم ارسال، نرخ روز مبناست.
+    purchase_price_per_gram = serializers.DecimalField(
+        max_digits=16,
+        decimal_places=2,
+        min_value=Decimal('0.01'),
+        required=False,
+    )
+
     # در خرید اجباری است؛ در فروش از محصول خوانده می‌شود.
     purity = serializers.IntegerField(
         min_value=1,
