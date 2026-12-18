@@ -46,9 +46,11 @@ export default function NewPurchasePage() {
   const [weight, setWeight] = useState("");
   const [carat, setCarat] = useState(defaultCarat());
   const [price, setPrice] = useState("");
-  const [previewTotal, setPreviewTotal] = useState<string | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
-  const [previewError, setPreviewError] = useState("");
+  const [preview, setPreview] = useState<{
+    key: string;
+    total: string;
+    error: string;
+  } | null>(null);
   const [paid, setPaid] = useState("0");
 
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -65,29 +67,26 @@ export default function NewPurchasePage() {
 
   const today = formatLongDate();
 
-  const total = previewTotal;
+  const normalizedWeight = normalizeNumber(weight);
+  const normalizedCarat = normalizeNumber(carat);
+  const normalizedPrice = normalizeNumber(price);
+  const categoryInfo = CATEGORIES.find((item) => item.value === category);
+  const previewKey = JSON.stringify([
+    category,
+    normalizedWeight,
+    normalizedCarat,
+    normalizedPrice,
+  ]);
+  const previewInputIsValid =
+    Boolean(categoryInfo) &&
+    isValidWeight(normalizedWeight) &&
+    isValidCarat(normalizedCarat) &&
+    (price.trim() === "" || isPositiveInteger(normalizedPrice));
 
   useEffect(() => {
-    const normalizedWeight = normalizeNumber(weight);
-    const normalizedCarat = normalizeNumber(carat);
-    const normalizedPrice = normalizeNumber(price);
-    const categoryInfo = CATEGORIES.find((item) => item.value === category);
-
-    setPreviewTotal(null);
-    setPreviewError("");
-
-    if (
-      !categoryInfo ||
-      !isValidWeight(normalizedWeight) ||
-      !isValidCarat(normalizedCarat) ||
-      (price.trim() !== "" && !isPositiveInteger(normalizedPrice))
-    ) {
-      setPreviewLoading(false);
-      return;
-    }
+    if (!previewInputIsValid || !categoryInfo) return;
 
     let cancelled = false;
-    setPreviewLoading(true);
 
     previewPurchase({
       category: categoryInfo.value,
@@ -97,19 +96,37 @@ export default function NewPurchasePage() {
       ...(price.trim() !== "" ? { purchasePricePerGram: normalizedPrice } : {}),
     })
       .then((result) => {
-        if (!cancelled) setPreviewTotal(result.totals.total_amount);
+        if (!cancelled) {
+          setPreview({
+            key: previewKey,
+            total: result.totals.total_amount,
+            error: "",
+          });
+        }
       })
       .catch((error) => {
-        if (!cancelled) setPreviewError(messageFor(error));
-      })
-      .finally(() => {
-        if (!cancelled) setPreviewLoading(false);
+        if (!cancelled) {
+          setPreview({ key: previewKey, total: "", error: messageFor(error) });
+        }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [category, weight, carat, price]);
+  }, [
+    categoryInfo,
+    normalizedCarat,
+    normalizedPrice,
+    normalizedWeight,
+    previewInputIsValid,
+    previewKey,
+    price,
+  ]);
+
+  const previewIsCurrent = preview?.key === previewKey;
+  const total = previewIsCurrent && preview?.total ? preview.total : null;
+  const previewLoading = previewInputIsValid && !previewIsCurrent;
+  const previewError = previewIsCurrent ? preview?.error ?? "" : "";
 
   const paidValue = normalizeNumber(paid);
   let remaining = "";
