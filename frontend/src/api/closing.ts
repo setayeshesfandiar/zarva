@@ -98,7 +98,7 @@ export async function listTodayClosings(): Promise<DailyClosing[]> {
       .sort((a, b) => b.id - a.id);
   }
   const status = await api<ClosingStatusApi>("/day-closing/");
-  return status.closing ? [fromApi(status.closing)] : [];
+  return status.closing ? [fromApi({ ...status.closing, date: status.date })] : [];
 }
 
 export async function closeDay(
