@@ -110,12 +110,6 @@ export default function ReportsPage() {
   const start = rangeStart(range).getTime();
   const inRange = trades.filter((i) => new Date(i.created_at).getTime() >= start);
 
-  let salesCount = 0;
-  let buysCount = 0;
-  let salesSum = new Decimal(0);
-  let buysSum = new Decimal(0);
-  let goldIn = new Decimal(0);
-  let goldOut = new Decimal(0);
   const rowMap = new Map<string, DayRow>();
 
   for (const inv of inRange) {
@@ -128,16 +122,10 @@ export default function ReportsPage() {
     const total = new Decimal(inv.grand_total_toman);
     const weight = new Decimal(inv.weight ?? "0");
     if (inv.kind === "SALE") {
-      salesCount += 1;
-      salesSum = salesSum.plus(total);
-      goldOut = goldOut.plus(weight);
       row.sales += 1;
       row.rial = row.rial.plus(total);
       row.gold = row.gold.minus(weight);
     } else {
-      buysCount += 1;
-      buysSum = buysSum.plus(total);
-      goldIn = goldIn.plus(weight);
       row.buys += 1;
       row.rial = row.rial.minus(total);
       row.gold = row.gold.plus(weight);
