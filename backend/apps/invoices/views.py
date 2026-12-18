@@ -375,6 +375,7 @@ class InvoiceCorrectionView(APIView):
         except Invoice.DoesNotExist:
             return error_response('INVOICE_NOT_FOUND', 'فاکتور پیدا نشد.', status.HTTP_404_NOT_FOUND)
         except (ValueError, serializers.ValidationError) as exc:
+            transaction.set_rollback(True)
             details = getattr(exc, 'detail', {})
             return error_response(
                 'INVOICE_CORRECTION_FAILED',
