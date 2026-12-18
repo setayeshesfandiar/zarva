@@ -105,7 +105,7 @@ function fromApi(inv: InvoiceApi): Invoice {
     received_toman: inv.paid_amount ?? "0",
     description: first?.product_name,
     weight: weight.toFixed(3),
-    carat: first?.purity,
+    carat: first ? Math.round((first.purity * 24) / 1000) : undefined,
     gold_price: inv.rate_snapshot?.rate_per_gram,
   };
 }
