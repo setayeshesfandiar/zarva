@@ -1,3 +1,4 @@
+import Decimal from "decimal.js";
 import { api } from "./client";
 import { USE_MOCK } from "./config";
 
@@ -10,7 +11,7 @@ export interface ClosingSnapshot {
   paid_total: string;
   rial_turnover: string;
   gold_turnover: string;
-  discrepancy: boolean;
+  discrepancy: boolean | null;
 }
 
 export type ClosingStatus = "CLOSED" | "REOPENED";
@@ -57,6 +58,9 @@ interface ClosingApi {
       money_received?: string;
       money_paid?: string;
     };
+    inventory_movements?: {
+      weight_delta_grams?: string;
+    };
   };
   closed_at: string;
   reopened_at: string | null;
@@ -71,6 +75,9 @@ interface ClosingStatusApi {
 function fromApi(closing: ClosingApi): DailyClosing {
   const invoices = closing.summary.invoices ?? {};
   const payments = closing.summary.payments ?? {};
+  const inventory = closing.summary.inventory_movements ?? {};
+  const received = payments.money_received ?? "0";
+  const paid = payments.money_paid ?? "0";
   return {
     id: closing.id,
     closing_date: closing.date,
@@ -82,11 +89,13 @@ function fromApi(closing: ClosingApi): DailyClosing {
       purchase_total: invoices.purchase_total ?? "0",
       sale_count: invoices.sales_count ?? 0,
       sale_total: invoices.sales_total ?? "0",
-      received_total: payments.money_received ?? "0",
-      paid_total: payments.money_paid ?? "0",
-      rial_turnover: "0",
-      gold_turnover: "0",
-      discrepancy: false,
+      received_total: received,
+      paid_total: paid,
+      rial_turnover: new Decimal(received).minus(paid).toString(),
+      gold_turnover: inventory.weight_delta_grams ?? "0",
+      // The backend does not currently calculate an inventory discrepancy.
+      // Keep this unknown instead of incorrectly reporting "no discrepancy".
+      discrepancy: null,
     },
   };
 }
