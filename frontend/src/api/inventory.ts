@@ -145,7 +145,7 @@ function fromProduct(p: ProductApi): InventoryItem {
     code: p.product_code,
     category: p.category,
     weight_grams: p.weight_grams,
-    carat: p.purity,
+    carat: Math.round((p.purity * 24) / 1000),
     qr_code_id: p.qr_code_id,
     created_at: p.created_at,
     status: p.available_quantity > 0 ? "AVAILABLE" : "SOLD",
@@ -172,6 +172,6 @@ export async function listAvailableItems(): Promise<StockItem[]> {
       code: p.product_code,
       name: p.name,
       weight_grams: p.weight_grams,
-      carat: p.purity,
+      carat: Math.round((p.purity * 24) / 1000),
     }));
 }
