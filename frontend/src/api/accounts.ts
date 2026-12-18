@@ -78,7 +78,7 @@ export async function getAccount(partyId: number): Promise<Account> {
     const rows: AccountEntry[] = [];
 
     for (const inv of invoices) {
-      if (inv.party_name !== party.full_name) continue;
+      if (inv.party_id !== party.id) continue;
       const total = new Decimal(inv.grand_total_toman);
       const received = new Decimal(inv.received_toman);
       let settlement: Settlement = "NONE";
