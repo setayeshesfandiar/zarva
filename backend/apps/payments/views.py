@@ -182,7 +182,14 @@ class PaymentListCreateView(APIView):
             context={'request': request}
         )
 
-        serializer.is_valid(raise_exception=True)
+        if not serializer.is_valid():
+            return Response({
+                'error': {
+                    'code': 'INVALID_PAYMENT',
+                    'message': 'اطلاعات پرداخت معتبر نیست.',
+                    'details': serializer.errors,
+                }
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             payment, created = create_payment(
@@ -392,8 +399,6 @@ class PartyStatementView(APIView):
                     'balance': str(money_balance)
                 },
                 'gold': {
-                    'received_grams': str(gold_received),
-                    'paid_grams': str(gold_paid),
                     'by_purity': gold_by_purity
                 },
                 'entries': LedgerEntrySerializer(
@@ -420,7 +425,14 @@ class PaymentReverseView(APIView):
             data=request.data
         )
 
-        serializer.is_valid(raise_exception=True)
+        if not serializer.is_valid():
+            return Response({
+                'error': {
+                    'code': 'INVALID_PAYMENT_REVERSAL',
+                    'message': 'اطلاعات برگشت پرداخت معتبر نیست.',
+                    'details': serializer.errors,
+                }
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             reversal_entry = reverse_payment(
