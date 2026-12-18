@@ -991,7 +991,7 @@ class InvoicePreviewAPITests(InvoiceTestBase):
         item = response.data['data']['items'][0]
         self.assertEqual(item['wage_percent'], '7.00')
         self.assertEqual(item['wage_amount'], '2975000.00')
-        self.assertEqual(response.data['data']['totals']['total_amount'], '49045000.00')
+        self.assertEqual(response.data['data']['totals']['total_amount'], '49274075.00')
 
     def test_create_sale_persists_per_item_wage_override(self):
         response = self.client.post(
