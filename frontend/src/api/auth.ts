@@ -25,6 +25,8 @@ interface Session {
   user: User;
 }
 
+const DEVICE_ID_KEY = "zarva_device_id";
+
 const MOCK_USER: User = {
   id: 1,
   username: "admin",
@@ -33,17 +35,36 @@ const MOCK_USER: User = {
   shop_id: 1,
 };
 
+function getDeviceId(): string {
+  let id = localStorage.getItem(DEVICE_ID_KEY);
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem(DEVICE_ID_KEY, id);
+  }
+  return id;
+}
+
+function getDeviceName(): string {
+  const ua = navigator.userAgent;
+  if (ua.includes("Edg")) return "Microsoft Edge";
+  if (ua.includes("Chrome")) return "Google Chrome";
+  if (ua.includes("Firefox")) return "Mozilla Firefox";
+  if (ua.includes("Safari")) return "Safari";
+  return "مرورگر وب";
+}
+
 function saveSession(s: Session) {
   localStorage.setItem("access", s.access);
   localStorage.setItem("refresh", s.refresh);
   localStorage.setItem("user", JSON.stringify(s.user));
 }
 
-// توکن قدیمی یا منقضی نباید همراه درخواست ورود و ثبت‌نام برود
+// توکن قدیمی یا منقضی و کش تنظیمات مغازه قبلی نباید باقی بمانند
 function dropTokens() {
   localStorage.removeItem("access");
   localStorage.removeItem("refresh");
   localStorage.removeItem("user");
+  localStorage.removeItem("mock_settings");
 }
 
 export async function login(username: string, password: string) {
@@ -63,7 +84,12 @@ export async function login(username: string, password: string) {
   } else {
     data = await api<Session>("/auth/login/", {
       method: "POST",
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({
+        username,
+        password,
+        device_id: getDeviceId(),
+        device_name: getDeviceName(),
+      }),
     });
   }
 
@@ -91,7 +117,11 @@ export async function register(input: RegisterInput) {
   } else {
     data = await api<Session>("/auth/register/", {
       method: "POST",
-      body: JSON.stringify(input),
+      body: JSON.stringify({
+        ...input,
+        device_id: getDeviceId(),
+        device_name: getDeviceName(),
+      }),
     });
   }
 
