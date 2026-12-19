@@ -14,8 +14,10 @@ from .views import (
     InventoryMovementListView,
     InventoryAdjustmentView,
     InventoryOpeningBalanceView,
+    ProductQrLookupView,
 )
 urlpatterns = [
+    path('qr/<str:qr_id>/', ProductQrLookupView.as_view(), name='product-qr-lookup'),
     path(
         'products/',
         ProductListCreateView.as_view(),

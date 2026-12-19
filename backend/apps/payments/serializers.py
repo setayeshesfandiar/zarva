@@ -200,12 +200,37 @@ class PaymentOutputSerializer(serializers.ModelSerializer):
 
 class LedgerEntrySerializer(serializers.ModelSerializer):
 
+    invoice_number = serializers.SerializerMethodField()
+    invoice_type = serializers.SerializerMethodField()
+
+    def _source_invoice(self, obj):
+        if obj.invoice_id:
+            return obj.invoice
+        original = getattr(obj, 'reversal_of', None)
+        if original is None:
+            return None
+        if original.invoice_id:
+            return original.invoice
+        if original.payment_id and original.payment.invoice_id:
+            return original.payment.invoice
+        return None
+
+    def get_invoice_number(self, obj):
+        invoice = self._source_invoice(obj)
+        return invoice.invoice_number if invoice else None
+
+    def get_invoice_type(self, obj):
+        invoice = self._source_invoice(obj)
+        return invoice.invoice_type if invoice else None
+
     class Meta:
         model = PartyLedgerEntry
         fields = [
             'id',
             'payment',
             'invoice',
+            'invoice_number',
+            'invoice_type',
             'reversal_of',
             'entry_type',
             'component_key',

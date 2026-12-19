@@ -1,3 +1,4 @@
+import Decimal from "decimal.js";
 import { api } from "./client";
 import { USE_MOCK } from "./config";
 
@@ -10,14 +11,14 @@ export interface ClosingSnapshot {
   paid_total: string;
   rial_turnover: string;
   gold_turnover: string;
-  discrepancy: boolean;
+  discrepancy: boolean | null;
 }
 
 export type ClosingStatus = "CLOSED" | "REOPENED";
 
 export interface DailyClosing {
   id: number;
-  closing_date: string; // YYYY-MM-DD به وقت محلی
+  closing_date: string;
   closed_at: string;
   snapshot: ClosingSnapshot;
   status: ClosingStatus;
@@ -34,29 +35,104 @@ export function localDate(): string {
   return d.getFullYear() + "-" + m + "-" + day;
 }
 
-// رکوردهای قدیمی که فیلد status ندارند، «بسته‌شده» حساب می‌شوند
 function readClosings(): DailyClosing[] {
-  const raw = JSON.parse(localStorage.getItem(KEY) ?? "[]") as (Omit<
-    DailyClosing,
-    "status"
-  > & { status?: ClosingStatus })[];
-  return raw.map((c) => ({ ...c, status: c.status ?? "CLOSED" }));
+  const raw = JSON.parse(localStorage.getItem(KEY) ?? "[]") as DailyClosing[];
+  return raw;
 }
 
 function writeClosings(list: DailyClosing[]) {
   localStorage.setItem(KEY, JSON.stringify(list));
 }
 
-// همه‌ی نسخه‌های بستن‌شده‌ی امروز، جدیدترین اول
+interface ClosingSummaryApi {
+  invoices?: {
+    sales_count?: number;
+    purchase_count?: number;
+    sales_total?: string;
+    purchase_total?: string;
+  };
+  payments?: {
+    money_received?: string;
+    money_paid?: string;
+  };
+  inventory_movements?: {
+    weight_delta_grams?: string;
+  };
+}
+
+interface ClosingApi {
+  id: number;
+  date: string;
+  summary: ClosingSummaryApi;
+  closed_at: string;
+  reopened_at: string | null;
+  reopen_reason?: string;
+}
+
+interface ClosingStatusApi {
+  date: string;
+  is_closed: boolean;
+  closing: ClosingApi | null;
+  preview: ClosingSummaryApi | null;
+}
+
+function snapshotFromSummary(summary: ClosingSummaryApi): ClosingSnapshot {
+  const invoices = summary.invoices ?? {};
+  const payments = summary.payments ?? {};
+  const inventory = summary.inventory_movements ?? {};
+  const received = payments.money_received ?? "0";
+  const paid = payments.money_paid ?? "0";
+  return {
+    purchase_count: invoices.purchase_count ?? 0,
+    purchase_total: invoices.purchase_total ?? "0",
+    sale_count: invoices.sales_count ?? 0,
+    sale_total: invoices.sales_total ?? "0",
+    received_total: received,
+    paid_total: paid,
+    rial_turnover: new Decimal(received).minus(paid).toString(),
+    gold_turnover: inventory.weight_delta_grams ?? "0",
+    // The backend does not currently calculate an inventory discrepancy.
+    discrepancy: null,
+  };
+}
+
+function fromApi(closing: ClosingApi): DailyClosing {
+  return {
+    id: closing.id,
+    closing_date: closing.date,
+    closed_at: closing.closed_at,
+    reopened_at: closing.reopened_at ?? undefined,
+    reopen_reason: closing.reopen_reason,
+    status: closing.reopened_at ? "REOPENED" : "CLOSED",
+    snapshot: snapshotFromSummary(closing.summary),
+  };
+}
+
 export async function listTodayClosings(): Promise<DailyClosing[]> {
-  if (!USE_MOCK) {
-    // رفتار GET /daily-closing/ و بازگشایی روز هنوز نهایی نیست (BD-16)
-    throw new Error("CLOSING_NOT_READY");
+  if (USE_MOCK) {
+    return readClosings()
+      .filter((c) => c.closing_date === localDate())
+      .sort((a, b) => b.id - a.id);
   }
-  const today = localDate();
-  return readClosings()
-    .filter((c) => c.closing_date === today)
-    .sort((a, b) => b.id - a.id);
+  const status = await api<ClosingStatusApi>("/day-closing/");
+  return status.closing ? [fromApi({ ...status.closing, date: status.date })] : [];
+}
+
+export async function getTodayClosingStatus(): Promise<{
+  closing: DailyClosing | null;
+  preview: ClosingSnapshot | null;
+}> {
+  if (USE_MOCK) {
+    const closings = await listTodayClosings();
+    return { closing: closings[0] ?? null, preview: null };
+  }
+  const status = await api<ClosingStatusApi>("/day-closing/");
+  return {
+    closing: status.closing
+      ? fromApi({ ...status.closing, date: status.date })
+      : null,
+    preview: status.preview ? snapshotFromSummary(status.preview) : null,
+  };
 }
 
 export async function closeDay(
@@ -64,85 +140,53 @@ export async function closeDay(
   idempotencyKey: string
 ): Promise<DailyClosing> {
   if (USE_MOCK) {
-    await new Promise((r) => setTimeout(r, 500));
     const list = readClosings();
-    const today = localDate();
-    const todays = list
-      .filter((c) => c.closing_date === today)
-      .sort((a, b) => b.id - a.id);
-
-    // اگر الان بسته است، درخواست تکراری گزارش قبلی را برمی‌گرداند
-    if (todays.length > 0 && todays[0].status === "CLOSED") return todays[0];
-
-    const maxId = list.length > 0 ? Math.max(...list.map((c) => c.id)) : 0;
+    const id = Math.max(0, ...list.map((c) => c.id)) + 1;
     const closing: DailyClosing = {
-      id: maxId + 1,
-      closing_date: today,
+      id,
+      closing_date: localDate(),
       closed_at: new Date().toISOString(),
-      snapshot: snapshot,
+      snapshot,
       status: "CLOSED",
     };
     writeClosings([...list, closing]);
     return closing;
   }
-
-  const res = await api<{ id: number; closing_date: string; created_at: string }>(
-    "/daily-closing/",
+  const result = await api<{ id: number; date: string; summary: ClosingApi["summary"]; closed_at: string }>(
+    "/day-closing/",
     {
       method: "POST",
       headers: { "Idempotency-Key": idempotencyKey },
-      body: JSON.stringify({ closing_date: localDate(), notes: "" }),
+      body: JSON.stringify({ notes: "" }),
     }
   );
-  return {
-    id: res.id,
-    closing_date: res.closing_date,
-    closed_at: res.created_at,
-    snapshot: snapshot,
-    status: "CLOSED",
-  };
+  return fromApi({ ...result, reopened_at: null });
 }
 
-// گزارش بسته‌شده پاک نمی‌شود. فقط «بازشده» می‌شود و دلیلش ثبت می‌ماند
 export async function reopenDay(reason: string): Promise<void> {
-  if (!USE_MOCK) {
-    // در API_CONTRACT هنوز Endpoint بازگشایی روز نیست (BD-16)
-    throw new Error("REOPEN_NOT_READY");
+  if (USE_MOCK) {
+    const list = readClosings();
+    const latest = [...list]
+      .filter((c) => c.closing_date === localDate())
+      .sort((a, b) => b.id - a.id)[0];
+    if (!latest || latest.status !== "CLOSED") return;
+    writeClosings(list.map((c) => c.id === latest.id
+      ? { ...c, status: "REOPENED", reopened_at: new Date().toISOString(), reopen_reason: reason }
+      : c));
+    return;
   }
-  await new Promise((r) => setTimeout(r, 400));
-  const list = readClosings();
-  const today = localDate();
-  const todays = list
-    .filter((c) => c.closing_date === today)
-    .sort((a, b) => b.id - a.id);
-
-  // اگر روز بسته نیست (مثلاً درخواست تکراری)، تغییری نمی‌دهیم
-  if (todays.length === 0) return;
-  if (todays[0].status !== "CLOSED") return;
-
-  const targetId = todays[0].id;
-  writeClosings(
-    list.map((c) =>
-      c.id === targetId
-        ? {
-            ...c,
-            status: "REOPENED" as ClosingStatus,
-            reopened_at: new Date().toISOString(),
-            reopen_reason: reason,
-          }
-        : c
-    )
-  );
+  await api("/day-closing/reopen/", {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
 }
-// تاریخ‌هایی که الان «بسته» هستند (آخرین نسخه‌شان بسته‌شده است)
+
 export async function listClosedDates(): Promise<string[]> {
-  if (!USE_MOCK) throw new Error("CLOSING_NOT_READY");
-  const latest = new Map<string, DailyClosing>();
-  for (const c of readClosings()) {
-    const cur = latest.get(c.closing_date);
-    if (!cur || c.id > cur.id) latest.set(c.closing_date, c);
+  if (USE_MOCK) {
+    return readClosings()
+      .filter((c) => c.status === "CLOSED")
+      .map((c) => c.closing_date);
   }
-  return Array.from(latest.values())
-    .filter((c) => c.status === "CLOSED")
-    .map((c) => c.closing_date);
+  const status = await api<ClosingStatusApi>("/day-closing/");
+  return status.is_closed ? [status.date] : [];
 }

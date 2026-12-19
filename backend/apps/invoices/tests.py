@@ -8,6 +8,7 @@ from django.test import SimpleTestCase, TestCase
 from rest_framework.test import APIClient
 
 from apps.shops.models import Shop
+from apps.goldrates.models import GoldRate
 from apps.parties.models import Party
 from apps.inventory.models import InventoryItem, InventoryMovement
 from apps.invoices.models import Invoice, InvoiceItem
@@ -41,9 +42,9 @@ class CalculateLineTests(SimpleTestCase):
 
         self.assertEqual(result['base_amount'], Decimal('42500000.00'))
         self.assertEqual(result['wage_amount'], Decimal('4250000.00'))
-        self.assertEqual(result['profit_amount'], Decimal('2975000.00'))
-        self.assertEqual(result['tax_amount'], Decimal('127500.00'))
-        self.assertEqual(result['total_amount'], Decimal('49852500.00'))
+        self.assertEqual(result['profit_amount'], Decimal('3272500.00'))
+        self.assertEqual(result['tax_amount'], Decimal('225675.00'))
+        self.assertEqual(result['total_amount'], Decimal('50248175.00'))
 
     def test_purchase_has_no_wage_profit_or_tax(self):
         result = calculate_line(
@@ -63,7 +64,7 @@ class CalculateLineTests(SimpleTestCase):
         self.assertEqual(result['tax_amount'], Decimal('0.00'))
         self.assertEqual(result['total_amount'], Decimal('42500000.00'))
 
-    def test_sale_tax_is_calculated_on_wage_only(self):
+    def test_sale_tax_is_calculated_on_wage_and_profit(self):
         result = calculate_line(
             invoice_type=Invoice.InvoiceType.SALE,
             weight_grams='5.000',
@@ -76,7 +77,7 @@ class CalculateLineTests(SimpleTestCase):
         )
 
         expected_tax = (
-            result['wage_amount'] * Decimal('3') / Decimal('100')
+            (result['wage_amount'] + result['profit_amount']) * Decimal('3') / Decimal('100')
         ).quantize(Decimal('0.01'))
 
         self.assertEqual(result['tax_amount'], expected_tax)
@@ -165,9 +166,9 @@ class InvoiceTestBase(TestCase):
             created_by=self.user,
             subtotal='42500000.00',
             wage_total='4250000.00' if is_sale else '0.00',
-            profit_total='2975000.00' if is_sale else '0.00',
-            tax_total='127500.00' if is_sale else '0.00',
-            total_amount='49852500.00' if is_sale else '42500000.00',
+            profit_total='3272500.00' if is_sale else '0.00',
+            tax_total='225675.00' if is_sale else '0.00',
+            total_amount='50248175.00' if is_sale else '42500000.00',
         )
 
         InvoiceItem.objects.create(
@@ -181,10 +182,10 @@ class InvoiceTestBase(TestCase):
             wage_percent='10.00' if is_sale else '0.00',
             wage_amount='4250000.00' if is_sale else '0.00',
             profit_percent='7.00' if is_sale else '0.00',
-            profit_amount='2975000.00' if is_sale else '0.00',
+            profit_amount='3272500.00' if is_sale else '0.00',
             tax_percent='3.00' if is_sale else '0.00',
-            tax_amount='127500.00' if is_sale else '0.00',
-            total_amount='49852500.00' if is_sale else '42500000.00',
+            tax_amount='225675.00' if is_sale else '0.00',
+            total_amount='50248175.00' if is_sale else '42500000.00',
         )
 
         return invoice
@@ -243,7 +244,7 @@ class InvoiceFinalizeIntegrationTests(InvoiceTestBase):
 
         self.assertEqual(
             money_entry.money_delta,
-            Decimal('49852500.00'),
+            Decimal('50248175.00'),
         )
 
         self.assertEqual(
@@ -602,7 +603,7 @@ class InvoiceSettlementIntegrationTests(InvoiceTestBase):
 
         self.assertEqual(
             settlement['remaining_money'],
-            Decimal('45852500.00'),
+            Decimal('46248175.00'),
         )
 
         self.assertEqual(
@@ -616,14 +617,14 @@ class InvoiceSettlementIntegrationTests(InvoiceTestBase):
 
         self.create_linked_payment(
             invoice,
-            amount_money=Decimal('49852500.00'),
+            amount_money=Decimal('50248175.00'),
         )
 
         settlement = get_invoice_settlement(invoice)
 
         self.assertEqual(
             settlement['settled_money'],
-            Decimal('49852500.00'),
+            Decimal('50248175.00'),
         )
 
         self.assertEqual(
@@ -672,7 +673,7 @@ class InvoiceSettlementIntegrationTests(InvoiceTestBase):
 
         self.assertEqual(
             settlement_after['remaining_money'],
-            Decimal('49852500.00'),
+            Decimal('50248175.00'),
         )
 
         self.assertEqual(
@@ -701,7 +702,7 @@ class InvoiceSettlementIntegrationTests(InvoiceTestBase):
 
         self.assertEqual(
             settlement['remaining_money'],
-            Decimal('49852500.00'),
+            Decimal('50248175.00'),
         )
 
         self.assertEqual(
@@ -888,3 +889,221 @@ class InvoiceAPICrossShopIsolationTests(InvoiceTestBase):
             self.invoice.status,
             Invoice.Status.FINALIZED,
         )
+
+
+class InvoicePreviewAPITests(InvoiceTestBase):
+
+    def setUp(self):
+        super().setUp()
+        self.shop.default_wage_percent = Decimal('10')
+        self.shop.default_profit_percent = Decimal('7')
+        self.shop.default_tax_percent = Decimal('10')
+        self.shop.save()
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+        GoldRate.objects.create(
+            shop=self.shop,
+            rate_per_gram=Decimal('8500000'),
+            karat=18,
+            created_by=self.user,
+        )
+
+    def test_sale_preview_uses_shop_formula_without_writing(self):
+        response = self.client.post(
+            '/api/v1/invoices/preview/',
+            {
+                'invoice_type': 'SALE',
+                'party_id': self.party.id,
+                'items': [{
+                    'product_id': self.product.id,
+                    'quantity': 1,
+                    'weight_grams': '5.000',
+                }],
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(
+            response.data['data']['totals']['total_amount'],
+            '50774750.00',
+        )
+        self.assertEqual(Invoice.objects.count(), 0)
+        self.assertEqual(InventoryMovement.objects.count(), 0)
+
+    def test_purchase_preview_has_no_wage_profit_or_tax(self):
+        response = self.client.post(
+            '/api/v1/invoices/preview/',
+            {
+                'invoice_type': 'PURCHASE',
+                'party_id': self.party.id,
+                'items': [{
+                    'item_name': 'طلای خریداری‌شده',
+                    'category': 'MELTED_GOLD',
+                    'purity': 750,
+                    'quantity': 1,
+                    'weight_grams': '5.000',
+                }],
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        totals = response.data['data']['totals']
+        self.assertEqual(totals['wage_total'], '0.00')
+        self.assertEqual(totals['profit_total'], '0.00')
+        self.assertEqual(totals['tax_total'], '0.00')
+        self.assertEqual(totals['total_amount'], '42500000.00')
+
+    def test_preview_requires_gold_rate(self):
+        GoldRate.objects.all().delete()
+        response = self.client.post(
+            '/api/v1/invoices/preview/',
+            {
+                'invoice_type': 'SALE',
+                'party_id': self.party.id,
+                'items': [{
+                    'product_id': self.product.id,
+                    'quantity': 1,
+                    'weight_grams': '1.000',
+                }],
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data['error']['code'], 'GOLD_RATE_NOT_FOUND')
+
+    def test_sale_preview_uses_per_item_wage_override(self):
+        response = self.client.post(
+            '/api/v1/invoices/preview/',
+            {
+                'invoice_type': 'SALE',
+                'party_id': self.party.id,
+                'items': [{
+                    'product_id': self.product.id,
+                    'quantity': 1,
+                    'weight_grams': '5.000',
+                    'wage_percent': '7.00',
+                }],
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        item = response.data['data']['items'][0]
+        self.assertEqual(item['wage_percent'], '7.00')
+        self.assertEqual(item['wage_amount'], '2975000.00')
+        self.assertEqual(response.data['data']['totals']['total_amount'], '49274075.00')
+
+    def test_create_sale_persists_per_item_wage_override(self):
+        response = self.client.post(
+            '/api/v1/invoices/',
+            {
+                'invoice_type': 'SALE',
+                'party_id': self.party.id,
+                'items': [{
+                    'product_id': self.product.id,
+                    'quantity': 1,
+                    'weight_grams': '5.000',
+                    'wage_percent': '7.00',
+                }],
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        item = InvoiceItem.objects.get(invoice_id=response.data['data']['id'])
+        self.assertEqual(item.wage_percent, Decimal('7.00'))
+        self.assertEqual(item.wage_amount, Decimal('2975000.00'))
+
+    def test_purchase_preview_uses_manual_price_per_gram(self):
+        response = self.client.post(
+            '/api/v1/invoices/preview/',
+            {
+                'invoice_type': 'PURCHASE',
+                'party_id': self.party.id,
+                'items': [{
+                    'item_name': 'طلای خریداری‌شده',
+                    'category': 'MELTED_GOLD',
+                    'purity': 750,
+                    'quantity': 1,
+                    'weight_grams': '5.000',
+                    'purchase_price_per_gram': '8000000.00',
+                }],
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        item = response.data['data']['items'][0]
+        self.assertEqual(item['purchase_price_per_gram'], '8000000.00')
+        self.assertEqual(item['base_amount'], '40000000.00')
+        self.assertEqual(response.data['data']['totals']['total_amount'], '40000000.00')
+
+    def test_create_purchase_persists_manual_price_per_gram(self):
+        response = self.client.post(
+            '/api/v1/invoices/',
+            {
+                'invoice_type': 'PURCHASE',
+                'party_id': self.party.id,
+                'items': [{
+                    'item_name': 'طلای خریداری‌شده',
+                    'category': 'MELTED_GOLD',
+                    'purity': 750,
+                    'quantity': 1,
+                    'weight_grams': '5.000',
+                    'purchase_price_per_gram': '8000000.00',
+                }],
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        item = InvoiceItem.objects.get(invoice_id=response.data['data']['id'])
+        self.assertEqual(item.base_amount, Decimal('40000000.00'))
+        self.assertEqual(item.total_amount, Decimal('40000000.00'))
+        self.assertEqual(
+            item.calculation_snapshot['purchase_price_per_gram'],
+            '8000000.00',
+        )
+
+    def test_sale_rejects_manual_purchase_price(self):
+        response = self.client.post(
+            '/api/v1/invoices/preview/',
+            {
+                'invoice_type': 'SALE',
+                'party_id': self.party.id,
+                'items': [{
+                    'product_id': self.product.id,
+                    'quantity': 1,
+                    'weight_grams': '5.000',
+                    'purchase_price_per_gram': '8000000.00',
+                }],
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(
+            'purchase_price_per_gram',
+            response.data['error']['details']['items'][0],
+        )
+
+    def test_purchase_rejects_wage_percent_input(self):
+        response = self.client.post(
+            '/api/v1/invoices/preview/',
+            {
+                'invoice_type': 'PURCHASE',
+                'party_id': self.party.id,
+                'items': [{
+                    'item_name': 'طلای خریداری‌شده',
+                    'category': 'MELTED_GOLD',
+                    'purity': 750,
+                    'quantity': 1,
+                    'weight_grams': '5.000',
+                    'wage_percent': '7.00',
+                }],
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('wage_percent', response.data['error']['details']['items'][0])

@@ -80,6 +80,7 @@ INSTALLED_APPS = [
     "apps.goldrates.apps.GoldratesConfig",
     "apps.invoices.apps.InvoicesConfig",
     "apps.payments.apps.PaymentsConfig",
+    "apps.closing.apps.ClosingConfig",
 ]
 
 AUTH_USER_MODEL = "accounts.User"

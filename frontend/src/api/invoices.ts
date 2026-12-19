@@ -8,7 +8,9 @@ export interface Invoice {
   invoice_number: string;
   kind: InvoiceKind;
   party_name: string;
+  party_id?: number;
   created_at: string;
+  invoice_date?: string;
   grand_total_toman: string;
   received_toman: string;
   related_to?: string; // شماره‌ی فاکتور اصلی (برای اصلاحیه و مرجوعی)
@@ -84,12 +86,14 @@ interface InvoiceApi {
   invoice_number: string;
   invoice_type: "SALE" | "PURCHASE";
   status: "DRAFT" | "FINALIZED" | "REVERSED";
+  party: number | null;
   party_name: string | null;
   items: InvoiceItemApi[];
   rate_snapshot?: { rate_per_gram?: string };
   total_amount: string;
   paid_amount?: string;
   created_at: string;
+  invoice_date: string;
 }
 
 function fromApi(inv: InvoiceApi): Invoice {
@@ -100,19 +104,26 @@ function fromApi(inv: InvoiceApi): Invoice {
     invoice_number: inv.invoice_number,
     kind: inv.invoice_type,
     party_name: inv.party_name ?? "—",
+    party_id: inv.party ?? undefined,
     created_at: inv.created_at,
+    invoice_date: inv.invoice_date,
     grand_total_toman: inv.total_amount,
     received_toman: inv.paid_amount ?? "0",
     description: first?.product_name,
     weight: weight.toFixed(3),
-    carat: first?.purity,
+    carat: first ? Math.round((first.purity * 24) / 1000) : undefined,
     gold_price: inv.rate_snapshot?.rate_per_gram,
   };
 }
 
 export async function listInvoices(): Promise<Invoice[]> {
   if (!USE_MOCK_INVOICES) {
-    const list = await api<InvoiceApi[]>("/invoices/?page_size=100");
+    const list: InvoiceApi[] = [];
+    for (let page = 1; page <= 1000; page += 1) {
+      const batch = await api<InvoiceApi[]>(`/invoices/?page_size=100&page=${page}`);
+      list.push(...batch);
+      if (batch.length < 100) break;
+    }
     return list
       .filter((inv) => inv.status === "FINALIZED")
       .map(fromApi)

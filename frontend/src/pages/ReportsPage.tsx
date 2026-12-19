@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import Decimal from "decimal.js";
+import { api } from "../api/client";
 import { listInvoices, type Invoice } from "../api/invoices";
-import { listClosedDates } from "../api/closing";
 import { messageFor } from "../api/errors";
 import { Badge, Card, PageHeader, btnSecondary } from "../components/ui";
 import { formatDate, formatToman } from "../utils/format";
@@ -68,20 +68,40 @@ interface DayRow {
   gold: Decimal;
 }
 
+interface ReportApi {
+  sales: { count: number; total: string };
+  purchases: { count: number; total: string };
+  payments: { money_received: string; money_paid: string };
+  inventory_movements: { weight_delta_grams: string };
+  closed_dates: string[];
+}
+
 export default function ReportsPage() {
   const [invoices, setInvoices] = useState<Invoice[] | null>(null);
-  const [closedDates, setClosedDates] = useState<string[] | null>(null);
   const [error, setError] = useState("");
   const [range, setRange] = useState<RangeKey>("WEEK");
+  const [summary, setSummary] = useState<ReportApi | null>(null);
+
+  function loadSummaryForRange(nextRange: RangeKey) {
+    const dateFrom = dayKey(rangeStart(nextRange));
+    const dateTo = dayKey(new Date());
+    api<ReportApi>(`/reports/?date_from=${dateFrom}&date_to=${dateTo}`)
+      .then(setSummary)
+      .catch((e) => setError(messageFor(e)));
+  }
 
   useEffect(() => {
     listInvoices()
       .then(setInvoices)
       .catch((e) => setError(messageFor(e)));
-    listClosedDates()
-      .then(setClosedDates)
-      .catch(() => undefined);
+    const dateFrom = dayKey(rangeStart("WEEK"));
+    const dateTo = dayKey(new Date());
+    api<ReportApi>(`/reports/?date_from=${dateFrom}&date_to=${dateTo}`)
+      .then(setSummary)
+      .catch((e) => setError(messageFor(e)));
   }, []);
+
+
 
   // فقط خرید و فروش وارد گزارش می‌شوند
   const trades = (invoices ? invoices : []).filter(
@@ -89,19 +109,17 @@ export default function ReportsPage() {
   );
 
   // ---- بازه‌ی انتخاب‌شده ----
-  const start = rangeStart(range).getTime();
-  const inRange = trades.filter((i) => new Date(i.created_at).getTime() >= start);
+  const startKey = dayKey(rangeStart(range));
+  const endKey = dayKey(new Date());
+  const inRange = trades.filter((i) => {
+    const invoiceDay = i.invoice_date ?? dayKey(new Date(i.created_at));
+    return invoiceDay >= startKey && invoiceDay <= endKey;
+  });
 
-  let salesCount = 0;
-  let buysCount = 0;
-  let salesSum = new Decimal(0);
-  let buysSum = new Decimal(0);
-  let goldIn = new Decimal(0);
-  let goldOut = new Decimal(0);
   const rowMap = new Map<string, DayRow>();
 
   for (const inv of inRange) {
-    const key = dayKey(new Date(inv.created_at));
+    const key = inv.invoice_date ?? dayKey(new Date(inv.created_at));
     let row = rowMap.get(key);
     if (!row) {
       row = { key: key, buys: 0, sales: 0, rial: new Decimal(0), gold: new Decimal(0) };
@@ -110,16 +128,10 @@ export default function ReportsPage() {
     const total = new Decimal(inv.grand_total_toman);
     const weight = new Decimal(inv.weight ?? "0");
     if (inv.kind === "SALE") {
-      salesCount += 1;
-      salesSum = salesSum.plus(total);
-      goldOut = goldOut.plus(weight);
       row.sales += 1;
       row.rial = row.rial.plus(total);
       row.gold = row.gold.minus(weight);
     } else {
-      buysCount += 1;
-      buysSum = buysSum.plus(total);
-      goldIn = goldIn.plus(weight);
       row.buys += 1;
       row.rial = row.rial.minus(total);
       row.gold = row.gold.plus(weight);
@@ -134,7 +146,7 @@ export default function ReportsPage() {
     const key = dayKey(addDays(weekStart, i));
     let total = new Decimal(0);
     for (const inv of trades) {
-      if (inv.kind === "SALE" && dayKey(new Date(inv.created_at)) === key) {
+      if (inv.kind === "SALE" && (inv.invoice_date ?? dayKey(new Date(inv.created_at))) === key) {
         total = total.plus(inv.grand_total_toman);
       }
     }
@@ -170,7 +182,10 @@ export default function ReportsPage() {
             key={r.key}
             type="button"
             aria-pressed={range === r.key}
-            onClick={() => setRange(r.key)}
+            onClick={() => {
+              setRange(r.key);
+              loadSummaryForRange(r.key);
+            }}
             className={
               "px-4 py-2 rounded-full text-[13px] border " +
               (range === r.key
@@ -194,25 +209,25 @@ export default function ReportsPage() {
       <section className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
         <Stat
           label="جمع فروش"
-          value={invoices ? formatToman(salesSum.toString()) : "—"}
-          note={invoices ? salesCount.toLocaleString("fa-IR") + " معامله" : "—"}
+          value={summary ? formatToman(summary.sales.total) : "—"}
+          note={summary ? summary.sales.count.toLocaleString("fa-IR") + " معامله" : "—"}
         />
         <Stat
           label="جمع خرید"
-          value={invoices ? formatToman(buysSum.toString()) : "—"}
-          note={invoices ? buysCount.toLocaleString("fa-IR") + " معامله" : "—"}
+          value={summary ? formatToman(summary.purchases.total) : "—"}
+          note={summary ? summary.purchases.count.toLocaleString("fa-IR") + " معامله" : "—"}
         />
         <Stat
           dark
           label="گردش ریالی"
-          value={invoices ? formatToman(salesSum.minus(buysSum).toString()) : "—"}
+          value={summary ? formatToman(new Decimal(summary.payments.money_received).minus(summary.payments.money_paid).toString()) : "—"}
           note="دریافت منهای پرداخت"
         />
         <Stat
           dark
           label="گردش طلایی"
-          value={invoices ? gramText(goldIn.minus(goldOut)) : "—"}
-          note="ورودی منهای خروجی"
+          value={summary ? gramText(new Decimal(summary.inventory_movements.weight_delta_grams)) : "—"}
+          note="ورودی منهای خروجی موجودی"
         />
       </section>
 
@@ -276,9 +291,9 @@ export default function ReportsPage() {
                   <td className="px-3 py-3.5">{formatToman(r.rial.toString())}</td>
                   <td className="px-3 py-3.5">{gramText(r.gold)}</td>
                   <td className="px-3 py-3.5">
-                    {closedDates === null ? (
+                    {!summary ? (
                       "—"
-                    ) : closedDates.includes(r.key) ? (
+                    ) : summary.closed_dates.includes(r.key) ? (
                       <Badge tone="success">بسته‌شده</Badge>
                     ) : (
                       <Badge tone="warning">باز</Badge>

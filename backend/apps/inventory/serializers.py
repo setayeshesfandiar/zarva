@@ -17,6 +17,8 @@ class ProductSerializer(serializers.ModelSerializer):
 
         fields = [
             'id',
+            'product_code',
+            'qr_code_id',
             'name',
             'category',
             'purity',
@@ -34,6 +36,8 @@ class ProductSerializer(serializers.ModelSerializer):
 
         read_only_fields = [
             'id',
+            'product_code',
+            'qr_code_id',
             'available_quantity',
             'available_weight_grams',
             'is_active',

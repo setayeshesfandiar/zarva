@@ -1,10 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import Decimal from "decimal.js";
 import { listGoldPrices } from "../api/goldPrice";
 import { listParties, type Party } from "../api/parties";
 import { listAvailableItems, type StockItem } from "../api/inventory";
-import { createSale, type SaleResult } from "../api/sales";
+import {
+  createSale,
+  previewSale,
+  type SalePreviewApi,
+  type SaleResult,
+} from "../api/sales";
 import { messageFor } from "../api/errors";
 import {
   Badge,
@@ -15,8 +20,8 @@ import {
   btnSecondary,
   inputClass,
 } from "../components/ui";
-import { calcPreview } from "../utils/calc";
 import {
+  formatLongDate,
   formatToman,
   isNonNegativeDecimal,
   isPercent,
@@ -25,7 +30,6 @@ import {
   normalizeNumber,
 } from "../utils/format";
 import { defaultCarat, defaultWage } from "../api/settings";
-import { formatLongDate } from "../utils/format";
 
 function SummaryRow(props: { label: string; value: string }) {
   return (
@@ -52,6 +56,11 @@ export default function NewSalePage() {
   const [carat, setCarat] = useState(defaultCarat());
   const [wage, setWage] = useState(defaultWage());
   const [received, setReceived] = useState("0");
+  const [previewState, setPreviewState] = useState<{
+    key: string;
+    totals: SalePreviewApi["totals"] | null;
+    error: string;
+  } | null>(null);
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState("");
@@ -71,20 +80,71 @@ export default function NewSalePage() {
 
   const today = formatLongDate();
 
-  const preview = useMemo(() => {
-    const w = normalizeNumber(weight);
-    const wg = normalizeNumber(wage);
-    if (price === "") return null;
-    if (!isValidWeight(w)) return null;
-    if (!isPercent(wg)) return null;
-    return calcPreview(w, price, wg);
-  }, [weight, wage, price]);
+  const normalizedWeight = normalizeNumber(weight);
+  const normalizedWage = normalizeNumber(wage);
+  const selectedItem = items.find((i) => String(i.id) === itemId);
+  const previewKey = JSON.stringify([
+    itemId,
+    normalizedWeight,
+    normalizedWage,
+    price,
+  ]);
+  const previewInputIsValid =
+    price !== "" &&
+    Boolean(selectedItem) &&
+    isValidWeight(normalizedWeight) &&
+    isPercent(normalizedWage);
+
+  useEffect(() => {
+    if (!previewInputIsValid || !selectedItem) return;
+
+    let cancelled = false;
+
+    previewSale({
+      productId: selectedItem.id,
+      weight: normalizedWeight,
+      wagePercent: normalizedWage,
+    })
+      .then((result) => {
+        if (!cancelled) {
+          setPreviewState({
+            key: previewKey,
+            totals: result.totals,
+            error: "",
+          });
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setPreviewState({
+            key: previewKey,
+            totals: null,
+            error: messageFor(error),
+          });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    normalizedWage,
+    normalizedWeight,
+    previewInputIsValid,
+    previewKey,
+    selectedItem,
+  ]);
+
+  const previewIsCurrent = previewState?.key === previewKey;
+  const totals = previewIsCurrent ? previewState?.totals ?? null : null;
+  const previewLoading = previewInputIsValid && !previewIsCurrent;
+  const previewError = previewIsCurrent ? previewState?.error ?? "" : "";
 
   const receivedValue = normalizeNumber(received);
   let remaining = "";
   let status: "none" | "partial" | "full" = "none";
-  if (preview && isNonNegativeDecimal(receivedValue)) {
-    const rest = new Decimal(preview.total).minus(receivedValue);
+  if (totals && isNonNegativeDecimal(receivedValue)) {
+    const rest = new Decimal(totals.total_amount).minus(receivedValue);
     remaining = rest.toDecimalPlaces(0).toString();
     if (rest.lte(0)) status = "full";
     else if (new Decimal(receivedValue).gt(0)) status = "partial";
@@ -108,23 +168,28 @@ export default function NewSalePage() {
     if (!isPercent(normalizeNumber(wage))) e.wage = "درصد اجرت نامعتبر است";
     if (!isNonNegativeDecimal(receivedValue)) {
       e.received = "مبلغ نامعتبر است";
-    } else if (preview && new Decimal(receivedValue).gt(preview.total)) {
+    } else if (totals && new Decimal(receivedValue).gt(totals.total_amount)) {
       e.received = "مبلغ دریافتی بیشتر از جمع کل است";
     }
     return e;
   }
+
   async function handleSubmit(ev: FormEvent) {
     ev.preventDefault();
     setServerError("");
     const errs = validate();
     setErrors(errs);
     if (Object.keys(errs).length > 0) return;
-    if (!preview) return;
+    if (!totals) {
+      setServerError(
+        previewError || "برای ثبت فاکتور، ابتدا پیش‌نمایش مبلغ باید محاسبه شود."
+      );
+      return;
+    }
 
     const item = items.find((i) => String(i.id) === itemId);
     const party = parties.find((p) => String(p.id) === partyId);
-    if (!item) return;
-    if (!party) return;
+    if (!item || !party) return;
 
     setSaving(true);
     try {
@@ -138,7 +203,7 @@ export default function NewSalePage() {
         wagePercent: normalizeNumber(wage),
         goldPrice: price,
         received: receivedValue,
-        previewTotal: preview.total,
+        previewTotal: totals.total_amount,
         idempotencyKey: keyRef.current,
       });
       setDone(result);
@@ -158,9 +223,11 @@ export default function NewSalePage() {
     setCarat(defaultCarat());
     setWage(defaultWage());
     setReceived("0");
+    setPreviewState(null);
     setErrors({});
     setServerError("");
     setDone(null);
+    listAvailableItems().then(setItems).catch(() => undefined);
   }
 
   if (loading) return <p className="p-8">در حال بارگذاری...</p>;
@@ -175,6 +242,11 @@ export default function NewSalePage() {
             شماره فاکتور: {done.invoice_number} · جمع کل:{" "}
             {formatToman(done.grand_total_toman)} تومان
           </p>
+          {done.paymentWarning && (
+            <div className="mt-3 rounded-xl bg-[#F3E6C8] text-[#6B4E12] p-3 text-sm">
+              فاکتور ثبت و نهایی شد، اما ثبت پرداخت از سرور تأیید نشد. قبل از ثبت دوباره، وضعیت تسویهٔ همین فاکتور را بررسی کنید.
+            </div>
+          )}
           <div className="mt-4 flex gap-3">
             <Link to="/invoices" className={btnSecondary}>
               مشاهده فاکتورها
@@ -187,6 +259,7 @@ export default function NewSalePage() {
       </div>
     );
   }
+
   return (
     <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-6">
       <PageHeader title="فاکتور فروش جدید" subtitle={today} />
@@ -232,7 +305,7 @@ export default function NewSalePage() {
                 value={itemId}
                 onChange={(e) => handleItemChange(e.target.value)}
                 className={inputClass}
-                >
+              >
                 <option value="">جست‌وجو یا انتخاب قطعه</option>
                 {items.map((i) => (
                   <option key={i.id} value={i.id}>
@@ -254,10 +327,9 @@ export default function NewSalePage() {
             </Field>
             <Field label="عیار" error={errors.carat} className="min-w-[120px]">
               <input
-                inputMode="numeric"
+                readOnly
                 value={carat}
-                onChange={(e) => setCarat(e.target.value)}
-                className={inputClass}
+                className="w-full h-11 px-3.5 rounded-xl border border-sand bg-ivory text-sm text-espresso outline-none"
               />
             </Field>
             <Field label="اجرت (درصد)" error={errors.wage} className="min-w-[120px]">
@@ -301,12 +373,27 @@ export default function NewSalePage() {
         <aside className="flex-1 min-w-[280px] flex flex-col gap-4">
           <div className="bg-forest text-ivory rounded-2xl p-6 flex flex-col gap-3.5">
             <div className="text-base font-bold">خلاصه فاکتور</div>
-            <SummaryRow label="ارزش طلا" value={preview ? formatToman(preview.goldValue) : "—"} />
-            <SummaryRow label="اجرت" value={preview ? formatToman(preview.wage) : "—"} />
+            <SummaryRow
+              label="ارزش طلا"
+              value={previewLoading ? "در حال محاسبه..." : totals ? formatToman(totals.subtotal) : "—"}
+            />
+            <SummaryRow
+              label="اجرت"
+              value={totals ? formatToman(totals.wage_total) : "—"}
+            />
+            <SummaryRow
+              label="سود"
+              value={totals ? formatToman(totals.profit_total) : "—"}
+            />
+            <SummaryRow
+              label="مالیات"
+              value={totals ? formatToman(totals.tax_total) : "—"}
+            />
+            {previewError && <div className="text-xs text-red-200">{previewError}</div>}
             <div className="h-px bg-gold" />
             <div className="flex justify-between text-lg font-bold">
               <span>جمع کل</span>
-              <span>{preview ? formatToman(preview.total) : "—"}</span>
+              <span>{totals ? formatToman(totals.total_amount) : "—"}</span>
             </div>
             <SummaryRow
               label="دریافتی"

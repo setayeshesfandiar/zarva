@@ -62,6 +62,7 @@ interface PaymentApi {
   party_name: string;
   direction: Direction;
   method: "MONEY" | "GOLD";
+  payment_method: Method | null;
   amount_money: string | null;
   created_at: string;
 }
@@ -74,6 +75,7 @@ function fromApi(p: PaymentApi): Payment {
     party_id: p.party,
     party_name: p.party_name,
     amount_toman: p.amount_money ?? "0",
+    method: p.payment_method ?? undefined,
     created_at: p.created_at,
   };
 }
@@ -123,6 +125,7 @@ export async function createPayment(input: PaymentInput): Promise<void> {
       party_id: input.partyId,
       direction: input.direction,
       method: "MONEY",
+      payment_method: input.method,
       amount_money: input.amount,
       idempotency_key: input.idempotencyKey,
     }),

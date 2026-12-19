@@ -22,6 +22,9 @@ from .serializers import (
     InventoryMovementSerializer,
     InventoryAdjustmentSerializer,
 )
+from django.utils import timezone
+from django.utils.dateparse import parse_date
+from apps.closing.models import DailyClosing
 
 
 def success_response(data, status_code=status.HTTP_200_OK):
@@ -398,22 +401,56 @@ class InventoryMovementListView(APIView):
         date_to = request.query_params.get('date_to')
 
         if product_id:
-            queryset = queryset.filter(product_id=product_id)
+            try:
+                parsed_product_id = int(product_id)
+                if parsed_product_id <= 0:
+                    raise ValueError
+            except ValueError:
+                return error_response(
+                    'INVALID_PRODUCT_ID',
+                    'شناسه محصول معتبر نیست.',
+                    {'product_id': ['باید عدد صحیح مثبت باشد.']},
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+            queryset = queryset.filter(product_id=parsed_product_id)
 
         if movement_type:
             queryset = queryset.filter(
                 movement_type=movement_type
             )
 
+        parsed_date_from = None
+        parsed_date_to = None
+
         if date_from:
-            queryset = queryset.filter(
-                created_at__date__gte=date_from
-            )
+            parsed_date_from = parse_date(date_from)
+            if parsed_date_from is None:
+                return error_response(
+                    'INVALID_DATE_RANGE',
+                    'فرمت تاریخ شروع معتبر نیست.',
+                    {'date_from': ['فرمت صحیح YYYY-MM-DD است.']},
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+            queryset = queryset.filter(created_at__date__gte=parsed_date_from)
 
         if date_to:
-            queryset = queryset.filter(
-                created_at__date__lte=date_to
+            parsed_date_to = parse_date(date_to)
+            if parsed_date_to is None:
+                return error_response(
+                    'INVALID_DATE_RANGE',
+                    'فرمت تاریخ پایان معتبر نیست.',
+                    {'date_to': ['فرمت صحیح YYYY-MM-DD است.']},
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+            queryset = queryset.filter(created_at__date__lte=parsed_date_to)
+
+        if parsed_date_from and parsed_date_to and parsed_date_from > parsed_date_to:
+            return error_response(
+                'INVALID_DATE_RANGE',
+                'تاریخ شروع نمی‌تواند بعد از تاریخ پایان باشد.',
+                status_code=status.HTTP_400_BAD_REQUEST,
             )
+
 
         paginator = StandardPagination()
         page = paginator.paginate_queryset(
@@ -513,7 +550,15 @@ class InventoryAdjustmentView(APIView):
                 'کاربر به فروشگاه متصل نیست.',
                 status_code=status.HTTP_403_FORBIDDEN
             )
+        
+        if DailyClosing.is_date_closed(shop_id, timezone.localdate()):
+            return error_response(
+                'DAY_CLOSED',
+                'این روز بسته شده است و امکان اصلاح موجودی وجود ندارد.',
+                status_code=status.HTTP_409_CONFLICT,
+            )
 
+        
         serializer = InventoryAdjustmentSerializer(
             data=request.data
         )
@@ -583,4 +628,37 @@ class InventoryAdjustmentView(APIView):
         return success_response(
             InventoryMovementSerializer(movement).data,
             status.HTTP_201_CREATED
+        )
+
+
+class ProductQrLookupView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, qr_id):
+        if not request.user.shop_id:
+            return error_response(
+                'SHOP_REQUIRED',
+                'کاربر به فروشگاه متصل نیست.',
+                status_code=status.HTTP_403_FORBIDDEN
+            )
+
+        product = InventoryItem.objects.filter(
+            shop_id=request.user.shop_id,
+            is_active=True,
+        ).filter(
+            Q(qr_code_id=qr_id) | Q(product_code=qr_id)
+        ).select_related('owner_party').first()
+
+        if product is None:
+            return error_response(
+                'PRODUCT_NOT_FOUND',
+                'کالایی با این شناسه پیدا نشد.',
+                status_code=status.HTTP_404_NOT_FOUND
+            )
+
+        return success_response(
+            ProductSerializer(
+                product,
+                context={'request': request}
+            ).data
         )

@@ -44,6 +44,16 @@ class Invoice(models.Model):
         default=Status.DRAFT,
     )
 
+    corrects_invoice = models.ForeignKey(
+        'self',
+        on_delete=models.PROTECT,
+        related_name='correction_invoices',
+        null=True,
+        blank=True,
+    )
+
+    correction_reason = models.TextField(blank=True, default='')
+
     party = models.ForeignKey(
         'parties.Party',
         on_delete=models.PROTECT,
@@ -133,6 +143,8 @@ class InvoiceItem(models.Model):
         USED_GOLD = 'USED_GOLD', 'Used Gold'
         BROKEN_GOLD = 'BROKEN_GOLD', 'Broken Gold'
         BULLION = 'BULLION', 'Bullion'
+        MELTED_GOLD = 'MELTED_GOLD', 'Melted Gold'
+        COIN = 'COIN', 'Coin'
         OTHER = 'OTHER', 'Other'
 
     class OwnershipType(models.TextChoices):

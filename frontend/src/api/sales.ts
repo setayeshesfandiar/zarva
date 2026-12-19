@@ -1,4 +1,5 @@
 import { api } from "./client";
+import { localDate } from "./closing";
 import { USE_MOCK } from "./config";
 import { mockMarkSold } from "./inventory";
 
@@ -12,7 +13,7 @@ export interface SaleInput {
   wagePercent: string;
   goldPrice: string;
   received: string;
-  previewTotal: string; // فقط برای Mock
+  previewTotal: string;
   idempotencyKey: string;
 }
 
@@ -20,15 +21,51 @@ export interface SaleResult {
   id: number;
   invoice_number: string;
   grand_total_toman: string;
+  paymentWarning?: boolean;
+}
+
+export interface SalePreviewApi {
+  totals: {
+    subtotal: string;
+    wage_total: string;
+    profit_total: string;
+    tax_total: string;
+    total_amount: string;
+  };
+}
+
+interface InvoiceApi {
+  id: number;
+  invoice_number: string;
+  total_amount: string;
+}
+
+export async function previewSale(input: {
+  productId: number;
+  weight: string;
+  wagePercent: string;
+}): Promise<SalePreviewApi> {
+  return api<SalePreviewApi>("/invoices/preview/", {
+    method: "POST",
+    body: JSON.stringify({
+      invoice_type: "SALE",
+      invoice_date: localDate(),
+      items: [
+        {
+          product_id: input.productId,
+          quantity: 1,
+          weight_grams: input.weight,
+          wage_percent: input.wagePercent,
+        },
+      ],
+    }),
+  });
 }
 
 export async function createSale(input: SaleInput): Promise<SaleResult> {
   if (USE_MOCK) {
     await new Promise((r) => setTimeout(r, 600));
-
-    // قطعه‌ی فروخته‌شده در موجودی «فروخته‌شده» می‌شود
     mockMarkSold(input.productId);
-
     const list = JSON.parse(localStorage.getItem("mock_sales") ?? "[]");
     const id = list.length + 1001;
     const result: SaleResult = {
@@ -51,51 +88,54 @@ export async function createSale(input: SaleInput): Promise<SaleResult> {
     return result;
   }
 
-  const today = new Date().toISOString().slice(0, 10);
-  const purity = Math.round((input.carat * 1000) / 24);
-
-  const draft = await api<{ id: number }>("/sales/", {
+  const draft = await api<InvoiceApi>("/invoices/", {
     method: "POST",
     body: JSON.stringify({
+      invoice_type: "SALE",
+      invoice_date: localDate(),
       party_id: input.partyId,
-      invoice_date: today,
       items: [
         {
           product_id: input.productId,
-          description: input.description,
-          purity: purity,
-          weight_grams: input.weight,
           quantity: 1,
+          weight_grams: input.weight,
           wage_percent: input.wagePercent,
+          description: input.description,
         },
       ],
-      pricing_snapshot: {
-        gold_price_per_gram_toman: input.goldPrice,
-        reference_purity: 750,
-      },
     }),
   });
 
-  const done = await api<SaleResult>("/sales/" + draft.id + "/finalize/", {
+  const done = await api<InvoiceApi>("/invoices/" + draft.id + "/finalize/", {
     method: "POST",
-    headers: { "Idempotency-Key": input.idempotencyKey + "-finalize" },
-    body: JSON.stringify({ confirm: true }),
   });
 
+  let paymentWarning = false;
   if (Number(input.received) > 0) {
-    await api("/payments/", {
-      method: "POST",
-      headers: { "Idempotency-Key": input.idempotencyKey + "-payment" },
-      body: JSON.stringify({
-        party_id: input.partyId,
-        invoice_id: draft.id,
-        payment_type: "MONEY",
-        direction: "RECEIVED",
-        amount_toman: input.received,
-        payment_method: "CASH",
-        payment_date: today,
-      }),
-    });
+    try {
+      await api("/payments/", {
+        method: "POST",
+        headers: { "Idempotency-Key": input.idempotencyKey + "-payment" },
+        body: JSON.stringify({
+          party_id: input.partyId,
+          invoice_id: draft.id,
+          method: "MONEY",
+          direction: "RECEIVED",
+          amount_money: input.received,
+          payment_method: "CASH",
+          idempotency_key: input.idempotencyKey + "-payment",
+        }),
+      });
+    } catch {
+      // The invoice is already finalized; do not make the user repeat the sale.
+      paymentWarning = true;
+    }
   }
-  return done;
+
+  return {
+    id: done.id,
+    invoice_number: done.invoice_number,
+    grand_total_toman: done.total_amount,
+    paymentWarning,
+  };
 }

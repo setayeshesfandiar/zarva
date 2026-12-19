@@ -1,5 +1,5 @@
 import { api, ApiException } from "./client";
-import {USE_MOCK_INVENTORY as USE_MOCK } from "./config";
+import { USE_MOCK_INVENTORY as USE_MOCK } from "./config";
 
 export type Category =
   | "NEW_GOLD"
@@ -19,7 +19,7 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   MELTED_GOLD: "آب‌شده",
   COIN: "سکه",
   BULLION: "شمش",
-  OTHER:"سایر" ,
+  OTHER: "سایر",
 };
 
 export interface InventoryItem {
@@ -30,7 +30,8 @@ export interface InventoryItem {
   carat: number;
   created_at: string;
   status: ItemStatus;
-  purchase_invoice?: string; // شماره‌ی فاکتور خرید (اگر معلوم باشد)
+  purchase_invoice?: string;
+  qr_code_id?: string;
 }
 
 // نسخه‌ی ساده برای انتخاب قطعه در صفحه‌ی فروش
@@ -92,14 +93,14 @@ export function mockMarkSold(id: number): void {
   write(read().map((i) => (i.id === id ? { ...i, status: "SOLD" as ItemStatus } : i)));
 }
 
-// شناسه‌ی مبهم QR (طبق نمونه‌ی API_CONTRACT: ZARVA-ITEM-000001)
+// شناسه‌ی QR دریافتی از API یا شناسه‌ی نمونه در Mock
 export function qrIdFor(item: InventoryItem): string {
-  return "ZARVA-ITEM-" + String(item.id).padStart(6, "0");
+  return item.qr_code_id ?? "ZARVA-ITEM-" + String(item.id).padStart(6, "0");
 }
 
 export async function listInventory(): Promise<InventoryItem[]> {
   if (!USE_MOCK) {
-    const list = await api<ProductApi[]>("/products/?page_size=100");
+    const list = await fetchAllProducts();
     return list.map(fromProduct).sort((a, b) => a.id - b.id);
   }
   return [...read()].sort((a, b) => a.id - b.id);
@@ -116,10 +117,7 @@ export async function getInventoryItem(id: number): Promise<InventoryItem> {
 
 export async function findItemByQr(qrId: string): Promise<InventoryItem> {
   if (!USE_MOCK) {
-    // موقت: شناسه QR از شناسه محصول ساخته می‌شود و دسترسی را بک‌اند کنترل می‌کند
-    const m = /^ZARVA-ITEM-([0-9]{6})$/.exec(qrId);
-    if (!m) throw notFound();
-    return getInventoryItem(Number(m[1]));
+    return fromProduct(await api<ProductApi>("/qr/" + encodeURIComponent(qrId) + "/"));
   }
   const m = /^ZARVA-ITEM-([0-9]{6})$/.exec(qrId);
   if (!m) throw notFound();
@@ -130,6 +128,8 @@ export async function findItemByQr(qrId: string): Promise<InventoryItem> {
 
 interface ProductApi {
   id: number;
+  product_code: string;
+  qr_code_id: string;
   name: string;
   category: Category;
   purity: number;
@@ -139,13 +139,24 @@ interface ProductApi {
   created_at: string;
 }
 
+async function fetchAllProducts(): Promise<ProductApi[]> {
+  const products: ProductApi[] = [];
+  for (let page = 1; page <= 1000; page += 1) {
+    const batch = await api<ProductApi[]>(`/products/?page_size=100&page=${page}`);
+    products.push(...batch);
+    if (batch.length < 100) break;
+  }
+  return products;
+}
+
 function fromProduct(p: ProductApi): InventoryItem {
   return {
     id: p.id,
-    code: "#" + p.id,
+    code: p.product_code,
     category: p.category,
     weight_grams: p.weight_grams,
     carat: Math.round((p.purity * 24) / 1000),
+    qr_code_id: p.qr_code_id,
     created_at: p.created_at,
     status: p.available_quantity > 0 ? "AVAILABLE" : "SOLD",
   };
@@ -163,12 +174,12 @@ export async function listAvailableItems(): Promise<StockItem[]> {
         carat: i.carat,
       }));
   }
-  const list = await api<ProductApi[]>("/products/?page_size=100");
+  const list = await fetchAllProducts();
   return list
     .filter((p: ProductApi) => p.available_quantity > 0)
     .map((p: ProductApi) => ({
       id: p.id,
-      code: "#" + p.id,
+      code: p.product_code,
       name: p.name,
       weight_grams: p.weight_grams,
       carat: Math.round((p.purity * 24) / 1000),
@@ -201,15 +212,15 @@ interface MovementApi {
 
 export async function listItemEvents(productId: number): Promise<ItemEvent[]> {
   if (USE_MOCK) return [];
-  const list = await api<MovementApi[]>(
+  const movements = await api<MovementApi[]>(
     "/inventory/movements/?product_id=" + productId + "&page_size=100"
   );
-  return list
-    .map((m) => ({
-      id: m.id,
-      type: m.movement_type,
-      reason: m.reason,
-      created_at: m.created_at,
+  return movements
+    .map((movement) => ({
+      id: movement.id,
+      type: movement.movement_type,
+      reason: movement.reason,
+      created_at: movement.created_at,
     }))
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
 }

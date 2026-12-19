@@ -21,6 +21,8 @@ from .serializers import (
 )
 
 from .services import create_payment, reverse_payment
+from django.utils import timezone
+from apps.closing.models import DailyClosing
 
 
 class PaymentListCreateView(APIView):
@@ -41,7 +43,20 @@ class PaymentListCreateView(APIView):
         method = request.query_params.get('method')
 
         if party_id:
-            queryset = queryset.filter(party_id=party_id)
+         try:
+             parsed_party_id = int(party_id)
+             if parsed_party_id <= 0:
+                 raise ValueError
+         except ValueError:
+             return Response({
+                 'error': {
+                     'code': 'INVALID_PARTY_ID',
+                     'message': 'شناسه طرف حساب معتبر نیست.',
+                     'details': {'party_id': ['باید عدد صحیح مثبت باشد.']}
+                 }
+             }, status=status.HTTP_400_BAD_REQUEST)
+         queryset = queryset.filter(party_id=parsed_party_id)
+
 
         if direction:
             queryset = queryset.filter(direction=direction)
@@ -131,6 +146,7 @@ class PaymentListCreateView(APIView):
 
         results = queryset[start:start + page_size]
 
+
         return Response({
             'data': PaymentOutputSerializer(
                 results,
@@ -147,6 +163,15 @@ class PaymentListCreateView(APIView):
         })
 
     def post(self, request):
+
+        if request.user.shop_id and DailyClosing.is_date_closed(request.user.shop_id, timezone.localdate()):
+                 return Response({
+                     'error': {
+                         'code': 'DAY_CLOSED',
+                         'message': 'این روز بسته شده است و امکان ثبت پرداخت جدید وجود ندارد.',
+                         'details': {}
+                     }
+                 }, status=status.HTTP_409_CONFLICT)
 
         # پشتیبانی از Idempotency-Key در هدر و بدنه
         request_data = request.data.copy()
@@ -182,7 +207,14 @@ class PaymentListCreateView(APIView):
             context={'request': request}
         )
 
-        serializer.is_valid(raise_exception=True)
+        if not serializer.is_valid():
+            return Response({
+                'error': {
+                    'code': 'INVALID_PAYMENT',
+                    'message': 'اطلاعات پرداخت معتبر نیست.',
+                    'details': serializer.errors,
+                }
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             payment, created = create_payment(
@@ -294,7 +326,7 @@ class PartyStatementView(APIView):
             or Decimal('0')
         )
 
-        # آمار دریافتی و پرداختی طلا
+        # مانده طلا فقط در gold_by_purity گزارش می‌شود؛ عیارها قابل جمع نیستند.
         gold_received = (
             payment_entries.filter(
                 method='GOLD',
@@ -373,7 +405,12 @@ class PartyStatementView(APIView):
                 'received_grams': str(received),
                 'paid_grams': str(paid),
                 'net_received_grams': str(received - paid),
-                'balance_grams': str(balance)
+                'balance_grams': str(balance),
+                'balance_direction': (
+                    'PARTY_OWES_SHOP' if balance > 0
+                    else 'SHOP_OWES_PARTY' if balance < 0
+                    else 'SETTLED'
+                )
             })
 
         return Response({
@@ -392,8 +429,6 @@ class PartyStatementView(APIView):
                     'balance': str(money_balance)
                 },
                 'gold': {
-                    'received_grams': str(gold_received),
-                    'paid_grams': str(gold_paid),
                     'by_purity': gold_by_purity
                 },
                 'entries': LedgerEntrySerializer(
@@ -420,7 +455,14 @@ class PaymentReverseView(APIView):
             data=request.data
         )
 
-        serializer.is_valid(raise_exception=True)
+        if not serializer.is_valid():
+            return Response({
+                'error': {
+                    'code': 'INVALID_PAYMENT_REVERSAL',
+                    'message': 'اطلاعات برگشت پرداخت معتبر نیست.',
+                    'details': serializer.errors,
+                }
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             reversal_entry = reverse_payment(

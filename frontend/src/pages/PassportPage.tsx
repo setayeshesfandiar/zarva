@@ -92,8 +92,9 @@ export default function PassportPage() {
     listInvoices()
       .then(setInvoices)
       .catch(() => undefined);
-
-      listItemEvents(Number(id)).then(setMoves).catch(() => undefined);
+    listItemEvents(Number(id))
+      .then(setMoves)
+      .catch(() => undefined);
   }, [id]);
 
   if (loading) return <p className="p-8">در حال بارگذاری...</p>;
@@ -133,14 +134,16 @@ export default function PassportPage() {
   }
 
   const shownEvents =
-  moves.length > 0
-    ? moves.map((m) => ({
-        text:
-          (MOVEMENT_LABEL[m.type] ?? m.type) +
-          (m.type === "ADJUSTMENT" && m.reason ? " · " + m.reason : ""),
-        date: m.created_at,
-      }))
-    : events;
+    moves.length > 0
+      ? moves.map((movement) => ({
+          text:
+            (MOVEMENT_LABEL[movement.type] ?? movement.type) +
+            (movement.type === "ADJUSTMENT" && movement.reason
+              ? " · " + movement.reason
+              : ""),
+          date: movement.created_at,
+        }))
+      : events;
 
   function handlePrint() {
     setPrintError("");
