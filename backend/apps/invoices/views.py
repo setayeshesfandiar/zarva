@@ -24,6 +24,8 @@ from .services import (
     reverse_invoice,
     calculate_line,
 )
+from apps.closing.models import DailyClosing
+
 
 
 def error_response(code, message, status_code, details=None):
@@ -264,6 +266,16 @@ class InvoiceListCreateView(APIView):
                 status.HTTP_400_BAD_REQUEST,
                 serializer.errors,
             )
+
+        invoice_date = serializer.validated_data.get('invoice_date') or timezone.localdate()
+        if DailyClosing.is_date_closed(request.user.shop_id, invoice_date):
+            return error_response(
+                'DAY_CLOSED',
+                'این روز بسته شده است و امکان ثبت فاکتور جدید وجود ندارد.',
+                status.HTTP_409_CONFLICT,
+            )
+
+
 
         try:
             invoice = serializer.save()

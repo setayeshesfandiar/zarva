@@ -21,6 +21,8 @@ from .serializers import (
 )
 
 from .services import create_payment, reverse_payment
+from django.utils import timezone
+from apps.closing.models import DailyClosing
 
 
 class PaymentListCreateView(APIView):
@@ -41,7 +43,20 @@ class PaymentListCreateView(APIView):
         method = request.query_params.get('method')
 
         if party_id:
-            queryset = queryset.filter(party_id=party_id)
+         try:
+             parsed_party_id = int(party_id)
+             if parsed_party_id <= 0:
+                 raise ValueError
+         except ValueError:
+             return Response({
+                 'error': {
+                     'code': 'INVALID_PARTY_ID',
+                     'message': 'شناسه طرف حساب معتبر نیست.',
+                     'details': {'party_id': ['باید عدد صحیح مثبت باشد.']}
+                 }
+             }, status=status.HTTP_400_BAD_REQUEST)
+         queryset = queryset.filter(party_id=parsed_party_id)
+
 
         if direction:
             queryset = queryset.filter(direction=direction)
@@ -131,6 +146,7 @@ class PaymentListCreateView(APIView):
 
         results = queryset[start:start + page_size]
 
+
         return Response({
             'data': PaymentOutputSerializer(
                 results,
@@ -147,6 +163,15 @@ class PaymentListCreateView(APIView):
         })
 
     def post(self, request):
+
+        if request.user.shop_id and DailyClosing.is_date_closed(request.user.shop_id, timezone.localdate()):
+                 return Response({
+                     'error': {
+                         'code': 'DAY_CLOSED',
+                         'message': 'این روز بسته شده است و امکان ثبت پرداخت جدید وجود ندارد.',
+                         'details': {}
+                     }
+                 }, status=status.HTTP_409_CONFLICT)
 
         # پشتیبانی از Idempotency-Key در هدر و بدنه
         request_data = request.data.copy()

@@ -22,3 +22,11 @@ class DailyClosing(models.Model):
     @property
     def is_closed(self):
         return self.reopened_at is None
+
+    @classmethod
+    def is_date_closed(cls, shop_id, day):
+        return cls.objects.filter(
+            shop_id=shop_id,
+            closing_date=day,
+            reopened_at__isnull=True,
+        ).exists()

@@ -10,6 +10,8 @@ from apps.inventory.models import InventoryItem, InventoryMovement
 from apps.payments.models import Payment, PartyLedgerEntry
 
 from .models import Invoice
+from apps.closing.models import DailyClosing
+
 
 
 TWO_PLACES = Decimal("0.01")
@@ -439,6 +441,10 @@ def finalize_invoice(invoice_id, user):
         raise ValueError(
             "فقط فاکتور پیش‌نویس قابل نهایی‌سازی است."
         )
+
+    if DailyClosing.is_date_closed(invoice.shop_id, invoice.invoice_date):
+     raise ValueError("این روز بسته شده است و امکان نهایی‌سازی فاکتور وجود ندارد.")
+
 
     _validate_invoice_party(invoice)
 

@@ -94,6 +94,7 @@ class DailyClosingView(APIView):
             existing.closed_at = timezone.now()
             existing.reopened_at = None
             existing.reopened_by = None
+            existing.reopen_reason = ''
             existing.save()
             closing = existing
         else:
