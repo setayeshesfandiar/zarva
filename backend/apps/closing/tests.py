@@ -27,8 +27,18 @@ class ClosingAndReportsAPITests(APITestCase):
 
     def test_reopen_day(self):
         self.client.post('/api/v1/day-closing/', {}, format='json')
-        response = self.client.post('/api/v1/day-closing/reopen/', {}, format='json')
+        response = self.client.post('/api/v1/day-closing/reopen/', {'reason': 'اصلاح فاکتور'}, format='json')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+        closing = DailyClosing.objects.get(shop=self.shop)
+        self.assertEqual(closing.reopen_reason, 'اصلاح فاکتور')
+        status_response = self.client.get('/api/v1/day-closing/')
+        self.assertEqual(status_response.data['data']['closing']['reopen_reason'], 'اصلاح فاکتور')
+
+    def test_reopen_day_requires_reason(self):
+        self.client.post('/api/v1/day-closing/', {}, format='json')
+        response = self.client.post('/api/v1/day-closing/reopen/', {}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(DailyClosing.objects.get(shop=self.shop).is_closed)
 
     def test_non_owner_cannot_close_or_reopen_day(self):
         self.user.role = 'STAFF'

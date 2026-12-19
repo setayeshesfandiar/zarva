@@ -66,6 +66,7 @@ interface ClosingApi {
   summary: ClosingSummaryApi;
   closed_at: string;
   reopened_at: string | null;
+  reopen_reason?: string;
 }
 
 interface ClosingStatusApi {
@@ -101,6 +102,7 @@ function fromApi(closing: ClosingApi): DailyClosing {
     closing_date: closing.date,
     closed_at: closing.closed_at,
     reopened_at: closing.reopened_at ?? undefined,
+    reopen_reason: closing.reopen_reason,
     status: closing.reopened_at ? "REOPENED" : "CLOSED",
     snapshot: snapshotFromSummary(closing.summary),
   };

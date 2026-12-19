@@ -185,3 +185,43 @@ export async function listAvailableItems(): Promise<StockItem[]> {
       carat: Math.round((p.purity * 24) / 1000),
     }));
 }
+
+ 
+export const MOVEMENT_LABEL: Record<string, string> = {
+  OPENING_BALANCE: "ثبت قطعه در موجودی",
+  PURCHASE: "خرید",
+  SALE: "فروش",
+  RETURN: "مرجوعی",
+  EXCHANGE: "تعویض",
+  ADJUSTMENT: "اصلاح موجودی",
+  REVERSAL: "ابطال فاکتور",
+};
+
+export interface ItemEvent {
+  id: number;
+  type: string;
+  reason: string;
+  created_at: string;
+}
+
+interface MovementApi {
+  id: number;
+  movement_type: string;
+  reason: string;
+  created_at: string;
+}
+
+export async function listItemEvents(productId: number): Promise<ItemEvent[]> {
+  if (USE_MOCK) return [];
+  const movements = await api<MovementApi[]>(
+    "/inventory/movements/?product_id=" + productId + "&page_size=100"
+  );
+  return movements
+    .map((movement) => ({
+      id: movement.id,
+      type: movement.movement_type,
+      reason: movement.reason,
+      created_at: movement.created_at,
+    }))
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+}

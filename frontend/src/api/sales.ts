@@ -1,4 +1,5 @@
 import { api } from "./client";
+import { localDate } from "./closing";
 import { USE_MOCK } from "./config";
 import { mockMarkSold } from "./inventory";
 
@@ -23,10 +24,42 @@ export interface SaleResult {
   paymentWarning?: boolean;
 }
 
+export interface SalePreviewApi {
+  totals: {
+    subtotal: string;
+    wage_total: string;
+    profit_total: string;
+    tax_total: string;
+    total_amount: string;
+  };
+}
+
 interface InvoiceApi {
   id: number;
   invoice_number: string;
   total_amount: string;
+}
+
+export async function previewSale(input: {
+  productId: number;
+  weight: string;
+  wagePercent: string;
+}): Promise<SalePreviewApi> {
+  return api<SalePreviewApi>("/invoices/preview/", {
+    method: "POST",
+    body: JSON.stringify({
+      invoice_type: "SALE",
+      invoice_date: localDate(),
+      items: [
+        {
+          product_id: input.productId,
+          quantity: 1,
+          weight_grams: input.weight,
+          wage_percent: input.wagePercent,
+        },
+      ],
+    }),
+  });
 }
 
 export async function createSale(input: SaleInput): Promise<SaleResult> {
@@ -59,14 +92,17 @@ export async function createSale(input: SaleInput): Promise<SaleResult> {
     method: "POST",
     body: JSON.stringify({
       invoice_type: "SALE",
-      invoice_date: new Date().toISOString().slice(0, 10),
+      invoice_date: localDate(),
       party_id: input.partyId,
-      items: [{
-        product_id: input.productId,
-        quantity: 1,
-        weight_grams: input.weight,
-        description: input.description,
-      }],
+      items: [
+        {
+          product_id: input.productId,
+          quantity: 1,
+          weight_grams: input.weight,
+          wage_percent: input.wagePercent,
+          description: input.description,
+        },
+      ],
     }),
   });
 
