@@ -57,6 +57,7 @@ function purchaseItem(input: {
     category: input.category,
     quantity: 1,
     weight_grams: input.weight,
+    // Purity is expressed in per-mille units (18 carat = 750).
     purity: Math.round((input.carat * 1000) / 24),
     ownership_type: "SHOP_OWNED",
     ...(input.purchasePricePerGram
@@ -84,8 +85,9 @@ export async function previewPurchase(input: {
 
 export async function createPurchase(input: PurchaseInput): Promise<PurchaseResult> {
   if (USE_MOCK) {
-    await new Promise((r) => setTimeout(r, 600));
+    await new Promise((resolve) => setTimeout(resolve, 600));
     mockAddItem(input.category, input.weight, input.carat);
+
     const list = JSON.parse(localStorage.getItem("mock_sales") ?? "[]");
     const id = list.length + 1001;
     const result: PurchaseResult = {
@@ -93,6 +95,7 @@ export async function createPurchase(input: PurchaseInput): Promise<PurchaseResu
       invoice_number: "PUR-" + String(id).padStart(6, "0"),
       grand_total_toman: input.total,
     };
+
     list.push({
       ...result,
       kind: "PURCHASE",
@@ -139,7 +142,7 @@ export async function createPurchase(input: PurchaseInput): Promise<PurchaseResu
         }),
       });
     } catch {
-      // The purchase invoice is already finalized; avoid duplicate purchases on retry.
+      // The purchase invoice is finalized; do not retry by creating another purchase.
       paymentWarning = true;
     }
   }

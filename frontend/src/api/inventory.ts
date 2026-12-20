@@ -1,5 +1,5 @@
 import { api, ApiException } from "./client";
-import {USE_MOCK_INVENTORY as USE_MOCK } from "./config";
+import { USE_MOCK_INVENTORY as USE_MOCK } from "./config";
 
 export type Category =
   | "NEW_GOLD"
@@ -19,7 +19,7 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   MELTED_GOLD: "آب‌شده",
   COIN: "سکه",
   BULLION: "شمش",
-  OTHER:"سایر" ,
+  OTHER: "سایر",
 };
 
 export interface InventoryItem {
@@ -93,7 +93,7 @@ export function mockMarkSold(id: number): void {
   write(read().map((i) => (i.id === id ? { ...i, status: "SOLD" as ItemStatus } : i)));
 }
 
-// شناسه‌ی مبهم QR (طبق نمونه‌ی API_CONTRACT: ZARVA-ITEM-000001)
+// شناسه‌ی QR دریافتی از API یا شناسه‌ی نمونه در Mock
 export function qrIdFor(item: InventoryItem): string {
   return item.qr_code_id ?? "ZARVA-ITEM-" + String(item.id).padStart(6, "0");
 }
@@ -176,8 +176,8 @@ export async function listAvailableItems(): Promise<StockItem[]> {
   }
   const list = await fetchAllProducts();
   return list
-    .filter((p) => p.available_quantity > 0)
-    .map((p) => ({
+    .filter((p: ProductApi) => p.available_quantity > 0)
+    .map((p: ProductApi) => ({
       id: p.id,
       code: p.product_code,
       name: p.name,
@@ -186,7 +186,6 @@ export async function listAvailableItems(): Promise<StockItem[]> {
     }));
 }
 
- 
 export const MOVEMENT_LABEL: Record<string, string> = {
   OPENING_BALANCE: "ثبت قطعه در موجودی",
   PURCHASE: "خرید",
