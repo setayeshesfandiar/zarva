@@ -1,0 +1,1018 @@
+﻿from decimal import Decimal
+
+from django.test import TestCase
+from django.core.exceptions import ValidationError
+
+from apps.accounts.models import User
+from apps.shops.models import Shop
+from apps.parties.models import Party
+
+from .models import Payment, PartyLedgerEntry
+from .services import create_payment, reverse_payment
+
+
+class PaymentServiceTests(TestCase):
+
+    def setUp(self):
+        self.shop = Shop.objects.create(
+            name="فروشگاه تست",
+        )
+
+        self.user = User.objects.create_user(
+            username="payment_test_user",
+            password="TestPassword123!",
+            shop=self.shop,
+        )
+
+        self.party = Party.objects.create(
+            shop=self.shop,
+            full_name="مشتری تست",
+            roles=["CUSTOMER"],
+        )
+
+    def make_payment(self, **overrides):
+        data = {
+            "party": self.party,
+            "direction": Payment.Direction.RECEIVED,
+            "method": Payment.Method.MONEY,
+            "amount_money": Decimal("1000000.00"),
+            "gold_weight_grams": None,
+            "gold_purity": None,
+            "payment_method": None,
+            "tracking_code": "",
+            "notes": "",
+            "invoice": None,
+            "idempotency_key": None,
+        }
+
+        data.update(overrides)
+
+        return create_payment(
+            user=self.user,
+            validated_data=data,
+        )
+
+    def test_received_money_reduces_party_balance(self):
+        payment, created = self.make_payment()
+
+        self.assertTrue(created)
+
+        entry = PartyLedgerEntry.objects.get(payment=payment)
+
+        self.assertEqual(
+            entry.money_delta,
+            Decimal("-1000000.00"),
+        )
+        self.assertEqual(entry.component_key, "MONEY")
+
+    def test_paid_money_increases_party_balance(self):
+        payment, created = self.make_payment(
+            direction=Payment.Direction.PAID,
+        )
+
+        self.assertTrue(created)
+
+        entry = PartyLedgerEntry.objects.get(payment=payment)
+
+        self.assertEqual(
+            entry.money_delta,
+            Decimal("1000000.00"),
+        )
+
+    def test_received_gold_reduces_gold_balance(self):
+        payment, created = self.make_payment(
+            method=Payment.Method.GOLD,
+            amount_money=None,
+            gold_weight_grams=Decimal("2.500"),
+            gold_purity=750,
+        )
+
+        self.assertTrue(created)
+
+        entry = PartyLedgerEntry.objects.get(payment=payment)
+
+        self.assertEqual(
+            entry.gold_weight_delta,
+            Decimal("-2.500"),
+        )
+        self.assertEqual(entry.component_key, "GOLD_750")
+
+    def test_paid_gold_increases_gold_balance(self):
+        payment, created = self.make_payment(
+            direction=Payment.Direction.PAID,
+            method=Payment.Method.GOLD,
+            amount_money=None,
+            gold_weight_grams=Decimal("1.250"),
+            gold_purity=750,
+        )
+
+        self.assertTrue(created)
+
+        entry = PartyLedgerEntry.objects.get(payment=payment)
+
+        self.assertEqual(
+            entry.gold_weight_delta,
+            Decimal("1.250"),
+        )
+
+    def test_same_idempotency_key_same_payload_returns_existing_payment(self):
+        first_payment, first_created = self.make_payment(
+            idempotency_key="payment-idempotency-001",
+        )
+
+        second_payment, second_created = self.make_payment(
+            idempotency_key="payment-idempotency-001",
+        )
+
+        self.assertTrue(first_created)
+        self.assertFalse(second_created)
+        self.assertEqual(first_payment.id, second_payment.id)
+        self.assertEqual(Payment.objects.count(), 1)
+        self.assertEqual(PartyLedgerEntry.objects.count(), 1)
+
+    def test_same_idempotency_key_with_different_amount_fails(self):
+        self.make_payment(
+            idempotency_key="payment-conflict-001",
+        )
+
+        with self.assertRaises(ValidationError):
+            self.make_payment(
+                idempotency_key="payment-conflict-001",
+                amount_money=Decimal("2000000.00"),
+            )
+
+        self.assertEqual(Payment.objects.count(), 1)
+        self.assertEqual(PartyLedgerEntry.objects.count(), 1)
+
+    def test_same_idempotency_key_with_different_party_fails(self):
+        another_party = Party.objects.create(
+            shop=self.shop,
+            full_name="مشتری دوم",
+            roles=["CUSTOMER"],
+        )
+
+        self.make_payment(
+            idempotency_key="payment-conflict-party-001",
+        )
+
+        with self.assertRaises(ValidationError):
+            self.make_payment(
+                idempotency_key="payment-conflict-party-001",
+                party=another_party,
+            )
+
+        self.assertEqual(Payment.objects.count(), 1)
+        self.assertEqual(PartyLedgerEntry.objects.count(), 1)
+
+    def test_same_idempotency_key_with_different_method_fails(self):
+        self.make_payment(
+            idempotency_key="payment-conflict-method-001",
+        )
+
+        with self.assertRaises(ValidationError):
+            self.make_payment(
+                idempotency_key="payment-conflict-method-001",
+                method=Payment.Method.GOLD,
+                amount_money=None,
+                gold_weight_grams=Decimal("2.500"),
+                gold_purity=750,
+            )
+
+        self.assertEqual(Payment.objects.count(), 1)
+        self.assertEqual(PartyLedgerEntry.objects.count(), 1)
+
+    def test_reverse_payment_creates_compensating_entry(self):
+        payment, created = self.make_payment()
+
+        original_entry = PartyLedgerEntry.objects.get(
+            payment=payment,
+        )
+
+        reversal_entry = reverse_payment(
+            payment_id=payment.id,
+            user=self.user,
+            reason="اشتباه در ثبت پرداخت",
+        )
+
+        self.assertEqual(
+            reversal_entry.reversal_of_id,
+            original_entry.id,
+        )
+        self.assertEqual(
+            reversal_entry.money_delta,
+            -original_entry.money_delta,
+        )
+        self.assertEqual(
+            reversal_entry.gold_weight_delta,
+            -original_entry.gold_weight_delta,
+        )
+        self.assertEqual(
+            reversal_entry.entry_type,
+            PartyLedgerEntry.EntryType.REVERSAL,
+        )
+
+    def test_cannot_reverse_payment_twice(self):
+        payment, created = self.make_payment()
+
+        reverse_payment(
+            payment_id=payment.id,
+            user=self.user,
+            reason="برگشت اول",
+        )
+
+        with self.assertRaises(ValidationError):
+            reverse_payment(
+                payment_id=payment.id,
+                user=self.user,
+                reason="برگشت دوم",
+            )
+
+        self.assertEqual(
+            PartyLedgerEntry.objects.filter(
+                reversal_of__payment=payment,
+            ).count(),
+            1,
+        )
+
+    def test_reverse_payment_requires_reason(self):
+        payment, created = self.make_payment()
+
+        with self.assertRaises(ValidationError):
+            reverse_payment(
+                payment_id=payment.id,
+                user=self.user,
+                reason="   ",
+            )
+
+        self.assertFalse(
+            PartyLedgerEntry.objects.filter(
+                reversal_of__payment=payment,
+            ).exists()
+        )
+
+    def test_another_shop_cannot_reverse_payment(self):
+        payment, created = self.make_payment()
+
+        another_shop = Shop.objects.create(
+            name="فروشگاه دوم",
+        )
+
+        another_user = User.objects.create_user(
+            username="another_payment_user",
+            password="TestPassword123!",
+            shop=another_shop,
+        )
+
+        with self.assertRaises(ValidationError):
+            reverse_payment(
+                payment_id=payment.id,
+                user=another_user,
+                reason="تلاش برای برگشت پرداخت فروشگاه دیگر",
+            )
+
+        self.assertFalse(
+            PartyLedgerEntry.objects.filter(
+                reversal_of__payment=payment,
+            ).exists()
+        )
+
+    def test_invalid_money_payment_is_rejected(self):
+        with self.assertRaises(ValidationError):
+            self.make_payment(
+                amount_money=None,
+            )
+
+        self.assertEqual(Payment.objects.count(), 0)
+
+    def test_invalid_gold_purity_is_rejected(self):
+        with self.assertRaises(ValidationError):
+            self.make_payment(
+                method=Payment.Method.GOLD,
+                amount_money=None,
+                gold_weight_grams=Decimal("2.500"),
+                gold_purity=0,
+            )
+
+        self.assertEqual(Payment.objects.count(), 0)
+
+    # Tests for payment_method
+
+    def test_money_payment_defaults_to_cash_for_internal_calls(self):
+        payment, created = self.make_payment()
+
+        self.assertTrue(created)
+        self.assertEqual(
+            payment.payment_method,
+            Payment.PaymentMethod.CASH,
+        )
+
+    def test_all_money_payment_methods_are_saved(self):
+        for index, payment_method in enumerate(
+            Payment.PaymentMethod.values
+        ):
+            with self.subTest(payment_method=payment_method):
+                payment, created = self.make_payment(
+                    payment_method=payment_method,
+                    idempotency_key=f"payment-method-{index}",
+                )
+
+                self.assertTrue(created)
+                self.assertEqual(
+                    payment.payment_method,
+                    payment_method,
+                )
+
+    def test_gold_payment_does_not_have_payment_method(self):
+        payment, created = self.make_payment(
+            method=Payment.Method.GOLD,
+            payment_method=None,
+            amount_money=None,
+            gold_weight_grams=Decimal("2.500"),
+            gold_purity=750,
+        )
+
+        self.assertTrue(created)
+        self.assertIsNone(payment.payment_method)
+
+    def test_gold_payment_with_money_payment_method_is_rejected(self):
+        with self.assertRaises(ValidationError):
+            self.make_payment(
+                method=Payment.Method.GOLD,
+                payment_method=Payment.PaymentMethod.CASH,
+                amount_money=None,
+                gold_weight_grams=Decimal("2.500"),
+                gold_purity=750,
+            )
+
+        self.assertEqual(Payment.objects.count(), 0)
+
+    def test_idempotency_key_with_different_payment_method_fails(self):
+        self.make_payment(
+            idempotency_key="payment-method-conflict-001",
+            payment_method=Payment.PaymentMethod.CASH,
+        )
+
+        with self.assertRaises(ValidationError):
+            self.make_payment(
+                idempotency_key="payment-method-conflict-001",
+                payment_method=Payment.PaymentMethod.CARD,
+            )
+
+        self.assertEqual(Payment.objects.count(), 1)
+        self.assertEqual(PartyLedgerEntry.objects.count(), 1)
+
+    def test_payment_without_invoice_updates_party_ledger(self):
+        payment, created = self.make_payment(
+            invoice=None,
+            direction=Payment.Direction.RECEIVED,
+            amount_money=Decimal("2500000.00"),
+        )
+
+        self.assertTrue(created)
+        self.assertIsNone(payment.invoice)
+
+        entry = PartyLedgerEntry.objects.get(payment=payment)
+
+        self.assertIsNone(entry.invoice)
+        self.assertEqual(
+            entry.money_delta,
+            Decimal("-2500000.00"),
+        )
+
+
+class PaymentAPICrossShopIsolationTests(TestCase):
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        self.shop1 = Shop.objects.create(name="فروشگاه اول")
+        self.user1 = User.objects.create_user(
+            username="payment_shop1",
+            password="TestPassword123!",
+            shop=self.shop1,
+        )
+        self.party1 = Party.objects.create(
+            shop=self.shop1,
+            full_name="مشتری فروشگاه اول",
+            roles=["CUSTOMER"],
+        )
+
+        self.payment, _ = create_payment(
+            user=self.user1,
+            validated_data={
+                "party": self.party1,
+                "direction": Payment.Direction.RECEIVED,
+                "method": Payment.Method.MONEY,
+                "amount_money": Decimal("1000000.00"),
+                "gold_weight_grams": None,
+                "gold_purity": None,
+                "tracking_code": "",
+                "notes": "",
+                "invoice": None,
+                "idempotency_key": None,
+            },
+        )
+
+        self.shop2 = Shop.objects.create(name="فروشگاه دوم")
+        self.user2 = User.objects.create_user(
+            username="payment_shop2",
+            password="TestPassword123!",
+            shop=self.shop2,
+        )
+        self.party2 = Party.objects.create(
+            shop=self.shop2,
+            full_name="مشتری فروشگاه دوم",
+            roles=["CUSTOMER"],
+        )
+
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user2)
+
+    def test_other_shop_cannot_view_payment(self):
+        response = self.client.get(
+            f"/api/v1/payments/{self.payment.id}/"
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_other_shop_cannot_view_party_statement(self):
+        response = self.client.get(
+            f"/api/v1/parties/{self.party1.id}/statement/"
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_other_shop_cannot_reverse_payment(self):
+        response = self.client.post(
+            f"/api/v1/payments/{self.payment.id}/reverse/",
+            {"reason": "Cross-shop isolation test"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 404)
+
+        self.assertFalse(
+            PartyLedgerEntry.objects.filter(
+                reversal_of__payment=self.payment
+            ).exists()
+        )
+
+    def test_cannot_create_payment_for_other_shop_party(self):
+        response = self.client.post(
+            "/api/v1/payments/",
+            {
+                "party_id": self.party1.id,
+                "direction": "RECEIVED",
+                "method": "MONEY",
+                "amount_money": "500000.00",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Payment.objects.count(), 1)
+
+class PaymentHTTPAPITests(TestCase):
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        self.shop = Shop.objects.create(name="فروشگاه تست API")
+
+        self.user = User.objects.create_user(
+            username="payment_http_api_user",
+            password="TestPassword123!",
+            shop=self.shop,
+        )
+
+        self.party = Party.objects.create(
+            shop=self.shop,
+            full_name="مشتری تست API",
+            roles=["CUSTOMER"],
+        )
+
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+        self.url = "/api/v1/payments/"
+
+    def money_payload(self, **overrides):
+        data = {
+            "party_id": self.party.id,
+            "direction": "RECEIVED",
+            "method": "MONEY",
+            "payment_method": "CASH",
+            "amount_money": "1000000.00",
+            "tracking_code": "",
+            "notes": "",
+        }
+        data.update(overrides)
+        return data
+
+    def create_money_payment(self, **overrides):
+        response = self.client.post(
+            self.url,
+            self.money_payload(**overrides),
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201)
+        return response
+
+    def test_money_payment_requires_payment_method(self):
+        payload = self.money_payload()
+        payload.pop("payment_method")
+
+        response = self.client.post(
+            self.url,
+            payload,
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Payment.objects.count(), 0)
+
+    def test_gold_payment_rejects_payment_method(self):
+        payload = {
+            "party_id": self.party.id,
+            "direction": "RECEIVED",
+            "method": "GOLD",
+            "payment_method": "CASH",
+            "gold_weight_grams": "2.500",
+            "gold_purity": 750,
+        }
+
+        response = self.client.post(
+            self.url,
+            payload,
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Payment.objects.count(), 0)
+
+    def test_date_from_filter(self):
+        from django.utils import timezone
+
+        self.create_money_payment()
+
+        today = timezone.localdate().isoformat()
+
+        response = self.client.get(
+            self.url,
+            {"date_from": today},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["data"]), 1)
+
+    def test_date_to_filter(self):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        self.create_money_payment()
+
+        yesterday = (
+            timezone.localdate() - timedelta(days=1)
+        ).isoformat()
+
+        response = self.client.get(
+            self.url,
+            {"date_to": yesterday},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["data"]), 0)
+
+    def test_invalid_date_from_is_rejected(self):
+        response = self.client.get(
+            self.url,
+            {"date_from": "invalid-date"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.data["error"]["code"],
+            "INVALID_DATE_FROM",
+        )
+
+    def test_invalid_date_to_is_rejected(self):
+        response = self.client.get(
+            self.url,
+            {"date_to": "invalid-date"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.data["error"]["code"],
+            "INVALID_DATE_TO",
+        )
+
+    def test_reversed_date_range_is_rejected(self):
+        response = self.client.get(
+            self.url,
+            {
+                "date_from": "2026-12-20",
+                "date_to": "2026-12-10",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.data["error"]["code"],
+            "INVALID_DATE_RANGE",
+        )
+
+    def test_page_size_and_newest_first_order(self):
+        first = self.create_money_payment(
+            idempotency_key="http-order-001",
+        )
+        second = self.create_money_payment(
+            idempotency_key="http-order-002",
+        )
+        third = self.create_money_payment(
+            idempotency_key="http-order-003",
+        )
+
+        response = self.client.get(
+            self.url,
+            {"page": 1, "page_size": 2},
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        data = response.data["data"]
+        pagination = response.data["pagination"]
+
+        self.assertEqual(len(data), 2)
+        self.assertEqual(pagination["page"], 1)
+        self.assertEqual(pagination["page_size"], 2)
+        self.assertEqual(pagination["total_items"], 3)
+        self.assertEqual(pagination["total_pages"], 2)
+
+        expected_ids = [
+            third.data["data"]["id"],
+            second.data["data"]["id"],
+        ]
+
+        self.assertEqual(
+            [item["id"] for item in data],
+            expected_ids,
+        )
+
+    def test_idempotency_key_in_header(self):
+        key = "http-header-idempotency-001"
+        payload = self.money_payload()
+
+        first = self.client.post(
+            self.url,
+            payload,
+            format="json",
+            HTTP_IDEMPOTENCY_KEY=key,
+        )
+
+        self.assertEqual(first.status_code, 201)
+
+        second = self.client.post(
+            self.url,
+            payload,
+            format="json",
+            HTTP_IDEMPOTENCY_KEY=key,
+        )
+
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(
+            first.data["data"]["id"],
+            second.data["data"]["id"],
+        )
+        self.assertEqual(Payment.objects.count(), 1)
+
+    def test_idempotency_key_in_body(self):
+        key = "http-body-idempotency-001"
+        payload = self.money_payload(
+            idempotency_key=key,
+        )
+
+        first = self.client.post(
+            self.url,
+            payload,
+            format="json",
+        )
+
+        self.assertEqual(first.status_code, 201)
+
+        second = self.client.post(
+            self.url,
+            payload,
+            format="json",
+        )
+
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(
+            first.data["data"]["id"],
+            second.data["data"]["id"],
+        )
+        self.assertEqual(Payment.objects.count(), 1)
+
+    def test_matching_header_and_body_idempotency_keys_are_accepted(self):
+        key = "http-matching-idempotency-001"
+
+        response = self.client.post(
+            self.url,
+            self.money_payload(idempotency_key=key),
+            format="json",
+            HTTP_IDEMPOTENCY_KEY=key,
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Payment.objects.count(), 1)
+
+    def test_mismatching_header_and_body_keys_are_rejected(self):
+        response = self.client.post(
+            self.url,
+            self.money_payload(
+                idempotency_key="body-key-001",
+            ),
+            format="json",
+            HTTP_IDEMPOTENCY_KEY="header-key-001",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.data["error"]["code"],
+            "IDEMPOTENCY_KEY_MISMATCH",
+        )
+        self.assertEqual(Payment.objects.count(), 0)
+
+
+    def test_validation_errors_use_standard_error_envelope(self):
+        payload = self.money_payload()
+        payload.pop('payment_method')
+        response = self.client.post(self.url, payload, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(set(response.data['error']), {'code', 'message', 'details'})
+        self.assertEqual(response.data['error']['code'], 'INVALID_PAYMENT')
+        self.assertIn('payment_method', response.data['error']['details'])
+
+class PartyStatementAPITests(TestCase):
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        self.shop = Shop.objects.create(
+            name="فروشگاه تست صورت حساب",
+        )
+
+        self.user = User.objects.create_user(
+            username="party_statement_test_user",
+            password="TestPassword123!",
+            shop=self.shop,
+        )
+
+        self.party = Party.objects.create(
+            shop=self.shop,
+            full_name="مشتری صورت حساب",
+            phone="09120000000",
+            roles=["CUSTOMER"],
+        )
+
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+        self.url = (
+            f"/api/v1/parties/{self.party.id}/statement/"
+        )
+
+    def create_opening_balance(
+        self,
+        money_delta=Decimal("0"),
+        gold_weight_delta=Decimal("0"),
+        gold_purity=None,
+    ):
+        from .models import PartyOpeningBalance
+
+        opening = PartyOpeningBalance.objects.create(
+            shop=self.shop,
+            party=self.party,
+            idempotency_key="statement-opening-001",
+            created_by=self.user,
+        )
+
+        if money_delta != 0:
+            PartyLedgerEntry.objects.create(
+                opening_balance=opening,
+                entry_type=PartyLedgerEntry.EntryType.OPENING,
+                component_key="MONEY",
+                shop=self.shop,
+                party=self.party,
+                money_delta=money_delta,
+                description="مانده افتتاحیه پولی",
+            )
+
+        if gold_weight_delta != 0:
+            PartyLedgerEntry.objects.create(
+                opening_balance=opening,
+                entry_type=PartyLedgerEntry.EntryType.OPENING,
+                component_key=f"GOLD_{gold_purity}",
+                shop=self.shop,
+                party=self.party,
+                gold_purity=gold_purity,
+                gold_weight_delta=gold_weight_delta,
+                description="مانده افتتاحیه طلا",
+            )
+
+        return opening
+
+    def create_money_payment(self, amount="1000000.00"):
+        return create_payment(
+            user=self.user,
+            validated_data={
+                "party": self.party,
+                "direction": Payment.Direction.RECEIVED,
+                "method": Payment.Method.MONEY,
+                "payment_method": Payment.PaymentMethod.CASH,
+                "amount_money": Decimal(amount),
+                "gold_weight_grams": None,
+                "gold_purity": None,
+                "tracking_code": "",
+                "notes": "",
+                "invoice": None,
+                "idempotency_key": None,
+            },
+        )
+
+    def test_statement_response_schema(self):
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+
+        data = response.data["data"]
+
+        self.assertEqual(
+            set(data.keys()),
+            {"party", "money", "gold", "entries"},
+        )
+
+        self.assertEqual(
+            set(data["party"].keys()),
+            {"id", "full_name", "phone"},
+        )
+
+        self.assertEqual(
+            set(data["money"].keys()),
+            {"received", "paid", "net_received", "balance"},
+        )
+
+        self.assertEqual(
+            set(data["gold"].keys()),
+            {"by_purity"},
+        )
+
+        self.assertIsInstance(data["entries"], list)
+
+    def test_opening_money_balance_is_included_but_not_payment_stats(self):
+        self.create_opening_balance(
+            money_delta=Decimal("5000000.00"),
+        )
+
+        self.create_money_payment("1000000.00")
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+
+        money = response.data["data"]["money"]
+
+        self.assertEqual(
+            money["received"],
+            "1000000.00",
+        )
+
+        self.assertEqual(
+            money["paid"],
+            "0",
+        )
+
+        self.assertEqual(
+            money["net_received"],
+            "1000000.00",
+        )
+
+        self.assertEqual(
+            money["balance"],
+            "4000000.00",
+        )
+
+    def test_gold_balance_is_separated_by_purity(self):
+        from .services import create_payment
+
+        self.create_opening_balance(
+            gold_weight_delta=Decimal("3.000"),
+            gold_purity=750,
+        )
+
+        create_payment(
+            user=self.user,
+            validated_data={
+                "party": self.party,
+                "direction": Payment.Direction.RECEIVED,
+                "method": Payment.Method.GOLD,
+                "payment_method": None,
+                "amount_money": None,
+                "gold_weight_grams": Decimal("1.000"),
+                "gold_purity": 750,
+                "tracking_code": "",
+                "notes": "",
+                "invoice": None,
+                "idempotency_key": None,
+            },
+        )
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+
+        gold = response.data["data"]["gold"]
+
+        self.assertEqual(len(gold["by_purity"]), 1)
+
+        purity_data = gold["by_purity"][0]
+
+        self.assertEqual(purity_data["purity"], 750)
+
+        self.assertEqual(
+            purity_data["received_grams"],
+            "1.000",
+        )
+
+        self.assertEqual(
+            purity_data["paid_grams"],
+            "0",
+        )
+
+        self.assertEqual(
+            purity_data["net_received_grams"],
+            "1.000",
+        )
+
+        self.assertEqual(
+            purity_data["balance_grams"],
+            "2.000",
+        )
+        self.assertEqual(
+            purity_data["balance_direction"],
+            "PARTY_OWES_SHOP",
+        )
+
+    def test_reversed_payment_is_excluded_from_payment_statistics(self):
+        payment, created = self.create_money_payment(
+            "2000000.00",
+        )
+
+        self.assertTrue(created)
+
+        reverse_payment(
+            payment_id=payment.id,
+            user=self.user,
+            reason="برگشت پرداخت آزمایشی",
+        )
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+
+        money = response.data["data"]["money"]
+
+        self.assertEqual(money["received"], "0")
+        self.assertEqual(money["paid"], "0")
+        self.assertEqual(money["net_received"], "0")
+        self.assertEqual(Decimal(money["balance"]), Decimal("0"))
+
+    def test_statement_entries_are_newest_first_and_limited_to_100(self):
+        from .models import PartyOpeningBalance
+
+        # فقط یک مانده افتتاحیه برای هر شخص در هر فروشگاه مجاز است.
+        opening = PartyOpeningBalance.objects.create(
+            shop=self.shop,
+            party=self.party,
+            idempotency_key="statement-limit-opening",
+            created_by=self.user,
+        )
+
+        # برای آزمایش سقف ۱۰۰ رکورد، چندین سند دفترکل به همان افتتاحیه متصل می‌شوند.
+        for index in range(105):
+            PartyLedgerEntry.objects.create(
+                entry_type=PartyLedgerEntry.EntryType.OPENING,
+                opening_balance=opening,
+                component_key=f"TEST_{index}",
+                shop=self.shop,
+                party=self.party,
+                money_delta=Decimal("1.00"),
+                description=f"Entry {index}",
+            )
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+
+        entries = response.data["data"]["entries"]
+        self.assertEqual(len(entries), 100)
+
+        entry_ids = [entry["id"] for entry in entries]
+        self.assertEqual(entry_ids, sorted(entry_ids, reverse=True))

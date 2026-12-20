@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { listAllParties, type Party } from "../api/parties";
+import { createParty , listAllParties, type Party } from "../api/parties";
 import { messageFor } from "../api/errors";
 import { Card, PageHeader, inputClass } from "../components/ui";
 import { normalizeNumber, toPersianDigits } from "../utils/format";
@@ -24,6 +24,37 @@ export default function PartiesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [showForm, setShowForm] = useState(false);
+  const [fullName, setFullName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [role, setRole] = useState("CUSTOMER");
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+
+  async function handleSave() {
+    if (fullName.trim() === "") {
+      setFormError("نام شخص را وارد کنید.");
+      return;
+    }
+    setSaving(true);
+    setFormError("");
+    try {
+      const created = await createParty({
+        full_name: fullName.trim(),
+        phone: normalizeNumber(phone),
+        roles: [role],
+      });
+      setParties((prev) => [created, ...prev]);
+      setFullName("");
+      setPhone("");
+      setRole("CUSTOMER");
+      setShowForm(false);
+    } catch (e) {
+      setFormError(messageFor(e));
+    } finally {
+      setSaving(false);
+    }
+  }
 
   useEffect(() => {
     listAllParties()
@@ -43,12 +74,55 @@ export default function PartiesPage() {
       )}
 
       <Card compact className="flex flex-col gap-4 overflow-x-auto">
+        <div className="flex items-center justify-between gap-3">
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="جست‌وجوی نام یا موبایل"
           className={inputClass + " max-w-xs"}
         />
+        <button
+          type="button"
+          onClick={() => setShowForm((v) => !v)}
+          className="rounded-xl bg-forest text-white px-4 py-2 text-sm font-medium"
+        >
+          {showForm ? "انصراف" : "افزودن شخص"}
+        </button>
+      </div>
+
+      {showForm && (
+        <div className="flex flex-col gap-3 rounded-xl bg-ivory p-4">
+          <input
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+            placeholder="نام و نام خانوادگی"
+            className={inputClass}
+          />
+          <input
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="موبایل (اختیاری)"
+            className={inputClass}
+          />
+          <select
+            value={role}
+            onChange={(e) => setRole(e.target.value)}
+            className={inputClass}
+          >
+            <option value="CUSTOMER">مشتری</option>
+            <option value="SUPPLIER">فروشنده</option>
+          </select>
+          {formError && <p className="text-sm text-red-700">{formError}</p>}
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving}
+            className="rounded-xl bg-forest text-white px-4 py-2 text-sm font-medium"
+          >
+            {saving ? "در حال ذخیره..." : "ذخیره"}
+          </button>
+        </div>
+      )}
 
         {loading && <p className="text-sm text-muted">در حال بارگذاری...</p>}
 

@@ -1,14 +1,16 @@
 import { api } from "./client";
-import { USE_MOCK } from "./config";
+import { localDate } from "./closing";
+import { USE_MOCK_PURCHASES as USE_MOCK } from "./config";
 import { mockAddItem } from "./inventory";
 
-// مقدارهای دقیق category باید با بک‌اند هماهنگ شود (قرارداد فقط NEW_GOLD و USED_GOLD را نشان می‌دهد)
 export const CATEGORIES = [
   { value: "NEW_GOLD", label: "طلای نو" },
   { value: "USED_GOLD", label: "طلای دست دوم" },
   { value: "BROKEN_GOLD", label: "طلای شکسته" },
-  { value: "MELTED_GOLD", label: "طلای آب‌شده" },
+  { value: "BULLION", label: "شمش" },
+  { value: "MELTED_GOLD", label: "آب‌شده" },
   { value: "COIN", label: "سکه" },
+  { value: "OTHER", label: "سایر" },
 ];
 
 export interface PurchaseInput {
@@ -18,9 +20,9 @@ export interface PurchaseInput {
   categoryLabel: string;
   carat: number;
   weight: string;
-  goldPrice: string;
+  purchasePricePerGram?: string;
   paid: string;
-  total: string; // فقط برای Mock
+  total: string;
   idempotencyKey: string;
 }
 
@@ -28,16 +30,62 @@ export interface PurchaseResult {
   id: number;
   invoice_number: string;
   grand_total_toman: string;
+  paymentWarning?: boolean;
+}
+
+interface InvoiceApi {
+  id: number;
+  invoice_number: string;
+  total_amount: string;
+}
+
+interface PurchasePreviewApi {
+  totals: {
+    total_amount: string;
+  };
+}
+
+function purchaseItem(input: {
+  category: string;
+  categoryLabel: string;
+  carat: number;
+  weight: string;
+  purchasePricePerGram?: string;
+}) {
+  return {
+    item_name: input.categoryLabel,
+    category: input.category,
+    quantity: 1,
+    weight_grams: input.weight,
+    purity: Math.round((input.carat * 1000) / 24),
+    ownership_type: "SHOP_OWNED",
+    ...(input.purchasePricePerGram
+      ? { purchase_price_per_gram: input.purchasePricePerGram }
+      : {}),
+  };
+}
+
+export async function previewPurchase(input: {
+  category: string;
+  categoryLabel: string;
+  carat: number;
+  weight: string;
+  purchasePricePerGram?: string;
+}): Promise<PurchasePreviewApi> {
+  return api<PurchasePreviewApi>("/invoices/preview/", {
+    method: "POST",
+    body: JSON.stringify({
+      invoice_type: "PURCHASE",
+      invoice_date: localDate(),
+      items: [purchaseItem(input)],
+    }),
+  });
 }
 
 export async function createPurchase(input: PurchaseInput): Promise<PurchaseResult> {
   if (USE_MOCK) {
     await new Promise((r) => setTimeout(r, 600));
-
-    // قطعه‌ی خریداری‌شده به موجودی اضافه می‌شود
     mockAddItem(input.category, input.weight, input.carat);
-
-    // خریدها در همان فهرست فاکتورهای Mock ذخیره می‌شوند
     const list = JSON.parse(localStorage.getItem("mock_sales") ?? "[]");
     const id = list.length + 1001;
     const result: PurchaseResult = {
@@ -54,56 +102,52 @@ export async function createPurchase(input: PurchaseInput): Promise<PurchaseResu
       description: input.categoryLabel,
       weight: input.weight,
       carat: input.carat,
-      gold_price: input.goldPrice,
+      gold_price: input.purchasePricePerGram ?? "",
     });
     localStorage.setItem("mock_sales", JSON.stringify(list));
     return result;
   }
 
-  const today = new Date().toISOString().slice(0, 10);
-  const purity = Math.round((input.carat * 1000) / 24);
-
-  const draft = await api<{ id: number }>("/purchases/", {
+  const draft = await api<InvoiceApi>("/invoices/", {
     method: "POST",
     body: JSON.stringify({
+      invoice_type: "PURCHASE",
+      invoice_date: localDate(),
       party_id: input.partyId,
-      invoice_date: today,
-      items: [
-        {
-          description: input.categoryLabel,
-          category: input.category,
-          purity: purity,
-          weight_grams: input.weight,
-          quantity: 1,
-          gold_price_per_gram_toman: input.goldPrice,
-          reference_purity: 750,
-          ownership_type: "SHOP_OWNED",
-        },
-      ],
-      notes: "",
+      items: [purchaseItem(input)],
     }),
   });
 
-  const done = await api<PurchaseResult>("/purchases/" + draft.id + "/finalize/", {
+  const done = await api<InvoiceApi>("/invoices/" + draft.id + "/finalize/", {
     method: "POST",
-    headers: { "Idempotency-Key": input.idempotencyKey + "-finalize" },
-    body: JSON.stringify({ confirm: true }),
   });
 
+  let paymentWarning = false;
   if (Number(input.paid) > 0) {
-    await api("/payments/", {
-      method: "POST",
-      headers: { "Idempotency-Key": input.idempotencyKey + "-payment" },
-      body: JSON.stringify({
-        party_id: input.partyId,
-        invoice_id: draft.id,
-        payment_type: "MONEY",
-        direction: "PAID",
-        amount_toman: input.paid,
-        payment_method: "CASH",
-        payment_date: today,
-      }),
-    });
+    try {
+      await api("/payments/", {
+        method: "POST",
+        headers: { "Idempotency-Key": input.idempotencyKey + "-payment" },
+        body: JSON.stringify({
+          party_id: input.partyId,
+          invoice_id: draft.id,
+          direction: "PAID",
+          method: "MONEY",
+          amount_money: input.paid,
+          payment_method: "CASH",
+          idempotency_key: input.idempotencyKey + "-payment",
+        }),
+      });
+    } catch {
+      // The purchase invoice is already finalized; avoid duplicate purchases on retry.
+      paymentWarning = true;
+    }
   }
-  return done;
+
+  return {
+    id: done.id,
+    invoice_number: done.invoice_number,
+    grand_total_toman: done.total_amount,
+    paymentWarning,
+  };
 }

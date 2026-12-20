@@ -1,10 +1,16 @@
+
 from django.urls import path
 
 from .views import (
+    RegisterView,
     LoginView,
     RefreshView,
     LogoutView,
-    MeView
+    MeView,
+    DeviceListView,
+    DeviceRevokeView,
+    LogoutAllDevicesView,
+    ChangePasswordView,
 )
 
 
@@ -13,4 +19,22 @@ urlpatterns = [
     path('refresh/', RefreshView.as_view(), name='refresh'),
     path('logout/', LogoutView.as_view(), name='logout'),
     path('me/', MeView.as_view(), name='me'),
+    path('register/', RegisterView.as_view(), name='register'),
+
+    path('devices/', DeviceListView.as_view(), name='device-list'),
+    path(
+        'devices/<int:device_pk>/',
+        DeviceRevokeView.as_view(),
+        name='device-revoke',
+    ),
+    path(
+        'devices/logout-all/',
+        LogoutAllDevicesView.as_view(),
+        name='logout-all-devices',
+    ),
+    path(
+        'change-password/',
+        ChangePasswordView.as_view(),
+        name='change-password',
+    ),
 ]

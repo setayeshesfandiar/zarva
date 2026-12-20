@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import Decimal from "decimal.js";
 import { listSuppliers, type Party } from "../api/parties";
-import { CATEGORIES, createPurchase, type PurchaseResult } from "../api/purchases";
+import { CATEGORIES, createPurchase, previewPurchase, type PurchaseResult } from "../api/purchases";
 import { messageFor } from "../api/errors";
 import {
   Badge,
@@ -13,7 +13,6 @@ import {
   btnSecondary,
   inputClass,
 } from "../components/ui";
-import { calcPurchase } from "../utils/calc";
 import {
   formatToman,
   isNonNegativeDecimal,
@@ -22,6 +21,8 @@ import {
   isValidWeight,
   normalizeNumber,
 } from "../utils/format";
+import { defaultCarat } from "../api/settings";
+import { formatLongDate } from "../utils/format";
 
 function SummaryRow(props: { label: string; value: string }) {
   return (
@@ -43,8 +44,13 @@ export default function NewPurchasePage() {
   const [supplierId, setSupplierId] = useState("");
   const [category, setCategory] = useState("");
   const [weight, setWeight] = useState("");
-  const [carat, setCarat] = useState("18");
+  const [carat, setCarat] = useState(defaultCarat());
   const [price, setPrice] = useState("");
+  const [preview, setPreview] = useState<{
+    key: string;
+    total: string;
+    error: string;
+  } | null>(null);
   const [paid, setPaid] = useState("0");
 
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -59,20 +65,68 @@ export default function NewPurchasePage() {
       .finally(() => setLoading(false));
   }, []);
 
-  const today = new Date().toLocaleDateString("fa-IR", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
+  const today = formatLongDate();
 
-  const total = useMemo(() => {
-    const w = normalizeNumber(weight);
-    const p = normalizeNumber(price);
-    if (!isValidWeight(w)) return null;
-    if (!isPositiveInteger(p)) return null;
-    return calcPurchase(w, p);
-  }, [weight, price]);
+  const normalizedWeight = normalizeNumber(weight);
+  const normalizedCarat = normalizeNumber(carat);
+  const normalizedPrice = normalizeNumber(price);
+  const categoryInfo = CATEGORIES.find((item) => item.value === category);
+  const previewKey = JSON.stringify([
+    category,
+    normalizedWeight,
+    normalizedCarat,
+    normalizedPrice,
+  ]);
+  const previewInputIsValid =
+    Boolean(categoryInfo) &&
+    isValidWeight(normalizedWeight) &&
+    isValidCarat(normalizedCarat) &&
+    (price.trim() === "" || isPositiveInteger(normalizedPrice));
+
+  useEffect(() => {
+    if (!previewInputIsValid || !categoryInfo) return;
+
+    let cancelled = false;
+
+    previewPurchase({
+      category: categoryInfo.value,
+      categoryLabel: categoryInfo.label,
+      carat: Number(normalizedCarat),
+      weight: normalizedWeight,
+      ...(price.trim() !== "" ? { purchasePricePerGram: normalizedPrice } : {}),
+    })
+      .then((result) => {
+        if (!cancelled) {
+          setPreview({
+            key: previewKey,
+            total: result.totals.total_amount,
+            error: "",
+          });
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setPreview({ key: previewKey, total: "", error: messageFor(error) });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    categoryInfo,
+    normalizedCarat,
+    normalizedPrice,
+    normalizedWeight,
+    previewInputIsValid,
+    previewKey,
+    price,
+  ]);
+
+  const previewIsCurrent = preview?.key === previewKey;
+  const total = previewIsCurrent && preview?.total ? preview.total : null;
+  const previewLoading = previewInputIsValid && !previewIsCurrent;
+  const previewError = previewIsCurrent ? preview?.error ?? "" : "";
 
   const paidValue = normalizeNumber(paid);
   let remaining = "";
@@ -90,7 +144,9 @@ export default function NewPurchasePage() {
     if (category === "") e.category = "نوع طلا را انتخاب کنید";
     if (!isValidWeight(normalizeNumber(weight))) e.weight = "وزن معتبر وارد کنید";
     if (!isValidCarat(normalizeNumber(carat))) e.carat = "عیار معتبر نیست";
-    if (!isPositiveInteger(normalizeNumber(price))) e.price = "قیمت معتبر وارد کنید";
+    if (price.trim() !== "" && !isPositiveInteger(normalizeNumber(price))) {
+      e.price = "قیمت باید عدد صحیح و بزرگ‌تر از صفر باشد";
+    }
     if (!isNonNegativeDecimal(paidValue)) {
       e.paid = "مبلغ نامعتبر است";
     } else if (total && new Decimal(paidValue).gt(total)) {
@@ -105,7 +161,10 @@ export default function NewPurchasePage() {
     const errs = validate();
     setErrors(errs);
     if (Object.keys(errs).length > 0) return;
-    if (!total) return;
+    if (!total) {
+      setServerError(previewError || "برای ثبت فاکتور، ابتدا پیش‌نمایش مبلغ باید محاسبه شود.");
+      return;
+    }
 
     const supplier = suppliers.find((p) => String(p.id) === supplierId);
     const cat = CATEGORIES.find((c) => c.value === category);
@@ -120,7 +179,9 @@ export default function NewPurchasePage() {
         categoryLabel: cat.label,
         carat: Number(normalizeNumber(carat)),
         weight: normalizeNumber(weight),
-        goldPrice: normalizeNumber(price),
+        ...(price.trim() !== ""
+          ? { purchasePricePerGram: normalizeNumber(price) }
+          : {}),
         paid: paidValue,
         total: total,
         idempotencyKey: keyRef.current,
@@ -139,7 +200,7 @@ export default function NewPurchasePage() {
     setSupplierId("");
     setCategory("");
     setWeight("");
-    setCarat("18");
+    setCarat(defaultCarat());
     setPrice("");
     setPaid("0");
     setErrors({});
@@ -159,6 +220,11 @@ export default function NewPurchasePage() {
             شماره فاکتور: {done.invoice_number} · جمع کل:{" "}
             {formatToman(done.grand_total_toman)} تومان
           </p>
+          {done.paymentWarning && (
+            <div className="mt-3 rounded-xl bg-[#F3E6C8] text-[#6B4E12] p-3 text-sm">
+              فاکتور ثبت و نهایی شد، اما ثبت پرداخت از سرور تأیید نشد. قبل از ثبت دوباره، وضعیت تسویهٔ همین فاکتور را بررسی کنید.
+            </div>
+          )}
           <div className="mt-4 flex gap-3">
             <Link to="/invoices" className={btnSecondary}>
               مشاهده فاکتورها
@@ -243,12 +309,15 @@ export default function NewPurchasePage() {
                 inputMode="numeric"
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
-                placeholder="مثلاً ۷٬۳۰۰٬۰۰۰"
+                placeholder="خالی = استفاده از نرخ روز"
                 className={inputClass}
               />
             </Field>
           </div>
 
+          <div className="text-xs text-muted">
+            قیمت هر گرم اختیاری است؛ اگر وارد نشود، نرخ روز طلا مبنای محاسبه خواهد بود.
+          </div>
           <div className="text-xs text-muted">
             شناسه یکتا و شناسنامه دیجیتال قطعه پس از ثبت نهایی ساخته می‌شود.
           </div>
@@ -277,7 +346,11 @@ export default function NewPurchasePage() {
         <aside className="flex-1 min-w-[280px] flex flex-col gap-4">
           <div className="bg-forest text-ivory rounded-2xl p-6 flex flex-col gap-3.5">
             <div className="text-base font-bold">خلاصه فاکتور</div>
-            <SummaryRow label="ارزش طلا" value={total ? formatToman(total) : "—"} />
+            <SummaryRow
+              label="ارزش طلا"
+              value={previewLoading ? "در حال محاسبه..." : total ? formatToman(total) : "—"}
+            />
+            {previewError && <div className="text-xs text-red-200">{previewError}</div>}
             <div className="h-px bg-gold" />
             <div className="flex justify-between text-lg font-bold">
               <span>جمع کل</span>

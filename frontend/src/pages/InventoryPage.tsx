@@ -9,6 +9,7 @@ import {
 import { messageFor } from "../api/errors";
 import { Badge, Card, PageHeader, btnPrimary } from "../components/ui";
 import { formatDate, formatWeight, normalizeNumber } from "../utils/format";
+import { Link } from "react-router-dom";
 
 type Filter = "ALL" | Category;
 
@@ -19,6 +20,8 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "BROKEN_GOLD", label: "شکسته" },
   { key: "MELTED_GOLD", label: "آب‌شده" },
   { key: "COIN", label: "سکه" },
+  { key: "BULLION", label: "شمش" },
+  { key: "OTHER", label: "سایر" },
 ];
 
 function StatusBadge({ status }: { status: ItemStatus }) {
@@ -134,7 +137,9 @@ export default function InventoryPage() {
               {shown.map((i) => (
                 <tr key={i.id} className="border-b border-sand last:border-0">
                   <td className="px-3 py-3.5 text-right" dir="ltr">
-                    {i.code}
+                    <Link to={"/inventory/" + i.id} className="text-forest font-medium">
+                      {i.code}
+                    </Link>
                   </td>
                   <td className="px-3 py-3.5">{CATEGORY_LABEL[i.category]}</td>
                   <td className="px-3 py-3.5">{formatWeight(i.weight_grams)}</td>

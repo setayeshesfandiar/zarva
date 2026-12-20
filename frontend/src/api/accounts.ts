@@ -1,8 +1,9 @@
 import Decimal from "decimal.js";
-import { USE_MOCK } from "./config";
+import { USE_MOCK_ACCOUNT as USE_MOCK } from "./config";
 import { getParty, type Party } from "./parties";
 import { listInvoices } from "./invoices";
 import { listStoredPaymentsForParty } from "./payments";
+import { api } from "./client"
 
 export type EntryKind =
   | "SALE"
@@ -44,11 +45,76 @@ const SEED: Record<number, { balance: string; entries: AccountEntry[] }> = {
   },
 };
 
+interface LedgerEntryApi {
+  id: number;
+  payment: number | null;
+  reversal_of: number | null;
+  entry_type: string;
+  direction: "RECEIVED" | "PAID" | null;
+  amount_money: string | null;
+  gold_weight_grams: string | null;
+  created_at: string;
+}
+
+interface StatementApi {
+  money: { balance: string };
+  gold: { by_purity: { purity: number; balance_grams: string }[] };
+  entries: LedgerEntryApi[];
+}
+
 export async function getAccount(partyId: number): Promise<Account> {
   if (!USE_MOCK) {
-    // قالب پاسخ /parties/{id}/balance/ و /ledger/ هنوز نهایی نیست
-    // (Contract و Examples فرق دارند؛ مانده‌ی طلا هم باید به تفکیک عیار باشد)
-    throw new Error("ACCOUNT_NOT_READY");
+    const [party, statement, invoices] = await Promise.all([
+      getParty(partyId),
+      api<StatementApi>("/parties/" + partyId + "/statement/"),
+      listInvoices(),
+    ]);
+
+    let goldTotal = new Decimal(0);
+    for (const g of statement.gold.by_purity) {
+      goldTotal = goldTotal.plus(g.balance_grams);
+    }
+
+    const rows: AccountEntry[] = [];
+
+    for (const inv of invoices) {
+      if (inv.party_id !== party.id) continue;
+      const total = new Decimal(inv.grand_total_toman);
+      const received = new Decimal(inv.received_toman);
+      let settlement: Settlement = "NONE";
+      if (total.minus(received).lte(0)) settlement = "FULL";
+      else if (received.gt(0)) settlement = "PARTIAL";
+      rows.push({
+        id: "inv-" + inv.id,
+        number: inv.invoice_number,
+        kind: inv.kind,
+        money: inv.grand_total_toman,
+        gold: "",
+        settlement: settlement,
+        at: inv.created_at,
+      });
+    }
+
+    for (const en of statement.entries) {
+      if (en.entry_type !== "PAYMENT" || en.reversal_of !== null) continue;
+      rows.push({
+        id: "pay-" + en.id,
+        number: "P-" + en.payment,
+        kind: en.direction === "RECEIVED" ? "RECEIVE" : "PAY",
+        money: en.amount_money ?? "0",
+        gold: en.gold_weight_grams ?? "",
+        at: en.created_at,
+      });
+    }
+
+    rows.sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
+
+    return {
+      party: party,
+      money_balance: statement.money.balance,
+      gold_balance_grams: goldTotal.toString(),
+      entries: rows,
+    };
   }
 
   const party = await getParty(partyId);

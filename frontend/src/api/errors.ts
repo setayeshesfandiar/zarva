@@ -14,6 +14,7 @@ const MESSAGES: Record<string, string> = {
   INTERNAL_ERROR: "خطای سرور. دوباره تلاش کنید.",
   TOKEN_EXPIRED: "نشست شما منقضی شده است. دوباره وارد شوید.",
   AUTHENTICATION_REQUIRED: "برای ادامه وارد شوید.",
+  SHOP_MEMBERSHIP_REQUIRED: "حساب شما به هیچ طلافروشی فعالی وصل نیست. با مدیر سامانه تماس بگیرید.",
 };
 
 export function messageFor(err: unknown): string {
@@ -21,6 +22,7 @@ export function messageFor(err: unknown): string {
     const m = MESSAGES[err.error.code];
     if (m) return m;
     if (err.status >= 500) return MESSAGES.INTERNAL_ERROR;
+    if (err.status >= 400 && err.error.message) return err.error.message;
   }
   return "خطایی رخ داد. دوباره تلاش کنید.";
 }

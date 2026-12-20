@@ -1,10 +1,9 @@
 import { api, ApiException } from "./client";
-import { USE_MOCK } from "./config";
+import { USE_MOCK_PARTIES as USE_MOCK} from "./config";
 
 export interface Party {
   id: number;
   full_name: string;
-  // نام فیلد (phone یا mobile) هنوز بین Contract و Examples یکی نشده
   phone?: string;
   roles?: string[];
 }
@@ -49,4 +48,23 @@ export async function getParty(id: number): Promise<Party> {
     return found;
   }
   return api<Party>("/parties/" + id + "/");
+}
+
+export async function createParty(input: {
+  full_name: string;
+  phone?: string;
+  roles: string[];
+}): Promise<Party> {
+  if (USE_MOCK) {
+    return {
+      id: Date.now(),
+      full_name: input.full_name,
+      phone: input.phone,
+      roles: input.roles,
+    };
+  }
+  return api<Party>("/parties/", {
+    method: "POST",
+    body: JSON.stringify({ ...input, phone: input.phone || undefined }),
+  });
 }

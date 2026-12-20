@@ -1,4 +1,5 @@
-import { USE_MOCK } from "./config";
+import { api } from "./client";
+import { USE_MOCK_INVOICES } from "./config";
 
 export type InvoiceKind = "SALE" | "PURCHASE" | "CORRECTION" | "RETURN";
 
@@ -7,7 +8,9 @@ export interface Invoice {
   invoice_number: string;
   kind: InvoiceKind;
   party_name: string;
+  party_id?: number;
   created_at: string;
+  invoice_date?: string;
   grand_total_toman: string;
   received_toman: string;
   related_to?: string; // شماره‌ی فاکتور اصلی (برای اصلاحیه و مرجوعی)
@@ -72,11 +75,59 @@ const SEED: Invoice[] = [
   },
 ];
 
+interface InvoiceItemApi {
+  product_name: string;
+  weight_grams: string;
+  purity: number;
+}
+
+interface InvoiceApi {
+  id: number;
+  invoice_number: string;
+  invoice_type: "SALE" | "PURCHASE";
+  status: "DRAFT" | "FINALIZED" | "REVERSED";
+  party: number | null;
+  party_name: string | null;
+  items: InvoiceItemApi[];
+  rate_snapshot?: { rate_per_gram?: string };
+  total_amount: string;
+  paid_amount?: string;
+  created_at: string;
+  invoice_date: string;
+}
+
+function fromApi(inv: InvoiceApi): Invoice {
+  const first = inv.items[0];
+  const weight = inv.items.reduce((sum, i) => sum + Number(i.weight_grams), 0);
+  return {
+    id: inv.id,
+    invoice_number: inv.invoice_number,
+    kind: inv.invoice_type,
+    party_name: inv.party_name ?? "—",
+    party_id: inv.party ?? undefined,
+    created_at: inv.created_at,
+    invoice_date: inv.invoice_date,
+    grand_total_toman: inv.total_amount,
+    received_toman: inv.paid_amount ?? "0",
+    description: first?.product_name,
+    weight: weight.toFixed(3),
+    carat: first ? Math.round((first.purity * 24) / 1000) : undefined,
+    gold_price: inv.rate_snapshot?.rate_per_gram,
+  };
+}
+
 export async function listInvoices(): Promise<Invoice[]> {
-  if (!USE_MOCK) {
-    // قالب پاسخ فهرست فاکتورها هنوز در API_CONTRACT نهایی نیست (TD-04).
-    // بعد از نهایی شدن، اینجا GET /sales/ و /purchases/ را وصل می‌کنیم.
-    throw new Error("INVOICE_LIST_NOT_READY");
+  if (!USE_MOCK_INVOICES) {
+    const list: InvoiceApi[] = [];
+    for (let page = 1; page <= 1000; page += 1) {
+      const batch = await api<InvoiceApi[]>(`/invoices/?page_size=100&page=${page}`);
+      list.push(...batch);
+      if (batch.length < 100) break;
+    }
+    return list
+      .filter((inv) => inv.status === "FINALIZED")
+      .map(fromApi)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
   const saved: Invoice[] = JSON.parse(localStorage.getItem("mock_sales") ?? "[]");
   return [...SEED, ...saved].sort((a, b) =>
