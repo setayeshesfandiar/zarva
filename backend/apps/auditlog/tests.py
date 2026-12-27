@@ -41,6 +41,7 @@ class AuditLogApiTests(TestCase):
         self.client = APIClient()
 
     def test_owner_can_read_only_own_shop_logs(self):
+        AuditLog.objects.all().delete()
         AuditLog.objects.create(shop=self.shop, action='CREATE', entity_type='parties.Party', entity_id='1', changes={'after': {'full_name': 'A'}})
         AuditLog.objects.create(shop=self.other_shop, action='CREATE', entity_type='parties.Party', entity_id='2', changes={'after': {'full_name': 'B'}})
         self.client.force_authenticate(self.owner)
