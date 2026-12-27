@@ -50,7 +50,12 @@ def _shop_id(instance):
 
 def _write_log(instance, action, changes):
     context = get_audit_context()
-    shop_id = _shop_id(instance) or context.get('shop_id')
+    # Attribute request-driven changes to the actor's tenant, not a new tenant
+    # value being written onto the entity. Shop records remain scoped to themselves.
+    if instance._meta.label == 'shops.Shop':
+        shop_id = instance.pk
+    else:
+        shop_id = context.get('shop_id') or _shop_id(instance)
     actor_id = context.get('actor_id')
     ip = context.get('ip_address') or None
     AuditLog.objects.create(
