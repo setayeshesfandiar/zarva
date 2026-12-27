@@ -55,5 +55,24 @@ class InventoryMovementAdmin(admin.ModelAdmin):
     )
 
     readonly_fields = (
+        'shop',
+        'product',
+        'movement_type',
+        'quantity_change',
+        'weight_change_grams',
+        'reason',
+        'party',
+        'source_type',
+        'source_id',
+        'created_by',
         'created_at',
     )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
