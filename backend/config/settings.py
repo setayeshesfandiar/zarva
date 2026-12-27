@@ -268,6 +268,7 @@ if not DEBUG and not AUTH_COOKIE_SECURE:
 # ---------------------------------------------------------------------
 
 CSRF_COOKIE_HTTPONLY = False  # JavaScript reads only this non-secret CSRF token.
+CSRF_COOKIE_DOMAIN = os.getenv("CSRF_COOKIE_DOMAIN") or None
 CSRF_COOKIE_SAMESITE = AUTH_COOKIE_SAMESITE
 CSRF_COOKIE_SECURE = AUTH_COOKIE_SECURE
 
