@@ -481,6 +481,21 @@ class InventoryOpeningBalanceView(APIView):
                 status_code=status.HTTP_403_FORBIDDEN
             )
 
+        # Opening balances mutate stock, so serialize them with day closing too.
+        shop = Shop.objects.select_for_update().filter(pk=shop_id).first()
+        if shop is None:
+            return error_response(
+                'SHOP_REQUIRED',
+                'فروشگاه معتبر نیست.',
+                status_code=status.HTTP_403_FORBIDDEN
+            )
+        if DailyClosing.is_date_closed(shop_id, timezone.localdate()):
+            return error_response(
+                'DAY_CLOSED',
+                'این روز بسته شده است و امکان ثبت موجودی اولیه وجود ندارد.',
+                status_code=status.HTTP_409_CONFLICT,
+            )
+
         serializer = InventoryOpeningBalanceSerializer(
             data=request.data,
             context={'request': request}
