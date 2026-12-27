@@ -262,6 +262,14 @@ class DeviceManagementAPITests(APITestCase):
 
         self.assertEqual(devices.count(), 2)
 
+    def test_access_token_rejected_for_inactive_shop(self):
+        tokens = self.login_device('deactivation-device', 'Chrome')
+        self.authenticate_access(tokens['access'])
+        self.shop.is_active = False
+        self.shop.save(update_fields=['is_active'])
+        response = self.client.get(self.me_url)
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
     def test_device_list_returns_all_active_devices(self):
         self.login_device('device-1', 'Chrome')
         self.login_device('device-2', 'Firefox')
