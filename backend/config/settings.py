@@ -81,6 +81,7 @@ INSTALLED_APPS = [
     "apps.invoices.apps.InvoicesConfig",
     "apps.payments.apps.PaymentsConfig",
     "apps.closing.apps.ClosingConfig",
+    "apps.auditlog.apps.AuditlogConfig",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
@@ -99,6 +100,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "apps.auditlog.middleware.AuditContextMiddleware",
 ]
 
 
