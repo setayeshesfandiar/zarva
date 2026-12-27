@@ -1,5 +1,5 @@
 
-from rest_framework.test import APITestCase
+from rest_framework.test import APIClient, APITestCase
 from rest_framework import status
 
 from apps.accounts.models import User, TrustedDevice
@@ -10,6 +10,7 @@ class RegisterAPITests(APITestCase):
     url = '/api/v1/auth/register/'
 
     def setUp(self):
+        self.client = APIClient(enforce_csrf_checks=True)
         response = self.client.get('/api/v1/auth/csrf/')
         self.client.defaults['HTTP_X_CSRFTOKEN'] = (
             response.data['data']['csrfToken']
@@ -163,6 +164,7 @@ class DeviceManagementAPITests(APITestCase):
     password = 'Qx!7mP#vL9sR2@kT'
 
     def setUp(self):
+        self.client = APIClient(enforce_csrf_checks=True)
         self.shop = Shop.objects.create(
             name='Device Test Shop',
             owner_name='Device Test Owner',
