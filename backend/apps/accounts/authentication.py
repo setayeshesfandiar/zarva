@@ -12,6 +12,7 @@ class _CSRFCheck(CsrfViewMiddleware):
 
 
 def enforce_csrf(request):
+    request = getattr(request, '_request', request)
     check = _CSRFCheck(lambda req: None)
     check.process_request(request)
     reason = check.process_view(request, lambda req: None, (), {})
@@ -27,7 +28,12 @@ class DeviceJWTAuthentication(JWTAuthentication):
     """
 
     def authenticate(self, request):
-        if request.path.endswith(("/auth/login/", "/auth/register/", "/auth/refresh/", "/auth/csrf/")):
+        if request.path.endswith((
+            "/auth/login/",
+            "/auth/register/",
+            "/auth/refresh/",
+            "/auth/csrf/",
+        )):
             return None
 
         raw_cookie_token = request.COOKIES.get(settings.AUTH_ACCESS_COOKIE)
