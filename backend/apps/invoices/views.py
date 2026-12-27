@@ -12,6 +12,7 @@ from rest_framework.views import APIView
 from rest_framework.pagination import PageNumberPagination
 
 from apps.goldrates.models import GoldRate
+from apps.shops.models import Shop
 
 from .models import Invoice
 from .serializers import (
@@ -246,11 +247,21 @@ class InvoiceListCreateView(APIView):
             },
         })
 
+    @transaction.atomic
     def post(self, request):
         if not request.user.shop_id:
             return error_response(
                 'SHOP_REQUIRED',
                 'کاربر به فروشگاه متصل نیست.',
+                status.HTTP_403_FORBIDDEN,
+            )
+
+        # Match the day-closing lock order so invoice creation cannot race closing.
+        shop = Shop.objects.select_for_update().filter(pk=request.user.shop_id).first()
+        if shop is None:
+            return error_response(
+                'SHOP_REQUIRED',
+                'فروشگاه معتبر نیست.',
                 status.HTTP_403_FORBIDDEN,
             )
 
