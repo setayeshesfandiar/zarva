@@ -499,6 +499,34 @@ class InventoryAPITests(APITestCase):
     # Opening Balance Tests
     # --------------------------------------------------
 
+    def test_opening_balance_is_rejected_after_day_is_closed(self):
+        DailyClosing.objects.create(
+            shop=self.shop,
+            closing_date=timezone.localdate(),
+            closed_by=self.user,
+        )
+
+        response = self.client.post(
+            self.opening_balances_url,
+            {
+                'name': 'موجودی بعد از بستن روز',
+                'category': 'NEW_GOLD',
+                'purity': 750,
+                'weight_grams': '5.000',
+                'quantity': 1,
+                'ownership_type': 'SHOP_OWNED',
+            },
+            format='json'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+        self.assertFalse(InventoryItem.objects.filter(
+            shop=self.shop, name='موجودی بعد از بستن روز'
+        ).exists())
+        self.assertFalse(InventoryMovement.objects.filter(
+            shop=self.shop, movement_type='OPENING_BALANCE'
+        ).exists())
+
     def test_create_shop_owned_opening_balance(self):
         response = self.client.post(
             self.opening_balances_url,
