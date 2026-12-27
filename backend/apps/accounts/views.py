@@ -94,7 +94,7 @@ def set_auth_cookies(request, response, tokens):
         httponly=True,
         secure=settings.AUTH_COOKIE_SECURE,
         samesite=settings.AUTH_COOKIE_SAMESITE,
-        path='/',
+        path='/api/v1/',
         domain=settings.AUTH_COOKIE_DOMAIN,
     )
     response.set_cookie(
@@ -129,7 +129,7 @@ def auth_success_response(request, user, tokens, status_code=status.HTTP_200_OK)
 def clear_auth_cookies(response):
     response.delete_cookie(
         settings.AUTH_ACCESS_COOKIE,
-        path='/',
+        path='/api/v1/',
         domain=settings.AUTH_COOKIE_DOMAIN,
         samesite=settings.AUTH_COOKIE_SAMESITE,
     )
@@ -263,11 +263,10 @@ class RefreshView(APIView):
     throttle_scope = 'refresh'
 
     def post(self, request):
-        if request.COOKIES.get(settings.AUTH_REFRESH_COOKIE):
-            enforce_csrf(request)
-
-        payload = request.data.copy()
-        payload.setdefault('refresh', request.COOKIES.get(settings.AUTH_REFRESH_COOKIE, ''))
+        enforce_csrf(request)
+        payload = {
+            'refresh': request.COOKIES.get(settings.AUTH_REFRESH_COOKIE, '')
+        }
         serializer = RefreshTokenSerializer(data=payload)
 
         if not serializer.is_valid():
