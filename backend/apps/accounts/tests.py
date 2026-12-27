@@ -304,6 +304,26 @@ class DeviceManagementAPITests(APITestCase):
                 status.HTTP_401_UNAUTHORIZED
             )
 
+    def test_cookie_authenticated_mutations_require_csrf(self):
+        self.login_device('csrf-device', 'Chrome')
+        self.client.defaults.pop('HTTP_X_CSRFTOKEN', None)
+
+        response = self.client.post(
+            self.logout_all_url,
+            {},
+            format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+        csrf = self.client.cookies['csrftoken'].value
+        self.client.defaults['HTTP_X_CSRFTOKEN'] = csrf
+        response = self.client.post(
+            self.logout_all_url,
+            {},
+            format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
     def test_refresh_token_rotation_rejects_old_token(self):
         tokens = self.login_device('device-1', 'Chrome')
 
