@@ -88,8 +88,6 @@ class InventoryItem(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    objects = InventoryMovementQuerySet.as_manager()
-
     class Meta:
         ordering = ['-created_at']
         indexes = [
@@ -203,6 +201,8 @@ class InventoryMovement(models.Model):
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = InventoryMovementQuerySet.as_manager()
 
     class Meta:
         ordering = ['-created_at']
