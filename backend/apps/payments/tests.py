@@ -6,6 +6,7 @@ from django.core.exceptions import ValidationError
 from apps.accounts.models import User
 from apps.shops.models import Shop
 from apps.parties.models import Party
+from apps.closing.models import DailyClosing
 
 from .models import Payment, PartyLedgerEntry
 from .services import create_payment, reverse_payment
