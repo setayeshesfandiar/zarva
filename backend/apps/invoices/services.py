@@ -423,9 +423,6 @@ def finalize_invoice(invoice_id, user):
 
     _get_locked_shop(user.shop_id)
 
-    if DailyClosing.is_date_closed(user.shop_id, timezone.localdate()):
-        raise ValueError("برای ابطال یا مرجوعی ابتدا باید روز بسته‌شده را بازگشایی کنید.")
-
     invoice = (
         Invoice.objects
         .select_for_update(of=("self",))
@@ -532,6 +529,9 @@ def reverse_invoice(invoice_id, user, reason):
         raise ValueError("علت ابطال فاکتور الزامی است.")
 
     _get_locked_shop(user.shop_id)
+
+    if DailyClosing.is_date_closed(user.shop_id, timezone.localdate()):
+        raise ValueError("برای ابطال یا مرجوعی ابتدا باید روز بسته‌شده را بازگشایی کنید.")
 
     invoice = (
         Invoice.objects
