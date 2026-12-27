@@ -795,6 +795,12 @@ class InventoryMovementWriteProtectionTests(TestCase):
             full_name='Movement protection user',
             shop=self.shop,
         )
+        self.other_user = User.objects.create_user(
+            username='other_movement_protection_user',
+            password='TestPass123!',
+            full_name='Other movement protection user',
+            shop=self.other_shop,
+        )
         self.product = InventoryItem.objects.create(
             shop=self.shop,
             name='Protected product',
@@ -839,6 +845,18 @@ class InventoryMovementWriteProtectionTests(TestCase):
                 pk=created[0].pk,
                 shop=self.shop,
                 product=self.product,
+            ).exists()
+        )
+
+    def test_bulk_create_rejects_creator_from_another_shop(self):
+        movement = self.build_movement()
+        movement.created_by = self.other_user
+        with self.assertRaises(ValidationError):
+            InventoryMovement.objects.bulk_create([movement])
+        self.assertFalse(
+            InventoryMovement.objects.filter(
+                product=self.product,
+                created_by=self.other_user,
             ).exists()
         )
 
