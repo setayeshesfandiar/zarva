@@ -2,6 +2,7 @@
 
 from django.test import TestCase
 from django.core.exceptions import ValidationError
+from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.shops.models import Shop
@@ -56,7 +57,7 @@ class PaymentServiceTests(TestCase):
     def test_payment_creation_is_rejected_after_day_is_closed(self):
         DailyClosing.objects.create(
             shop=self.shop,
-            closing_date=__import__('django.utils.timezone', fromlist=['localdate']).localdate(),
+            closing_date=timezone.localdate(),
             closed_by=self.user,
         )
 
