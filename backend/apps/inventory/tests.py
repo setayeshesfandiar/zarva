@@ -2,6 +2,7 @@
 from decimal import Decimal
 
 from django.test import TestCase
+from django.core.exceptions import ValidationError
 
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -90,6 +91,40 @@ class InventoryAPITests(APITestCase):
             weight_change_grams=weight,
             created_by=self.user
         )
+
+    def test_inventory_movement_rejects_product_from_another_shop(self):
+        other_product = InventoryItem.objects.create(
+            shop=self.other_shop,
+            name='محصول فروشگاه دیگر',
+            category='NEW_GOLD',
+            purity=750,
+            weight_grams=Decimal('2.000'),
+            quantity=1,
+        )
+
+        with self.assertRaises(ValidationError):
+            InventoryMovement.objects.create(
+                shop=self.shop,
+                product=other_product,
+                movement_type='ADJUSTMENT',
+                quantity_change=1,
+                weight_change_grams=Decimal('2.000'),
+                created_by=self.user,
+            )
+
+    def test_inventory_movement_rejects_party_from_another_shop(self):
+        product = self.create_product()
+
+        with self.assertRaises(ValidationError):
+            InventoryMovement.objects.create(
+                shop=self.shop,
+                product=product,
+                movement_type='ADJUSTMENT',
+                quantity_change=1,
+                weight_change_grams=Decimal('2.000'),
+                party=self.other_party,
+                created_by=self.user,
+            )
 
     def test_create_shop_owned_product(self):
         response = self.client.post(
