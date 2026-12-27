@@ -53,6 +53,19 @@ class PaymentServiceTests(TestCase):
             validated_data=data,
         )
 
+    def test_payment_creation_is_rejected_after_day_is_closed(self):
+        DailyClosing.objects.create(
+            shop=self.shop,
+            closing_date=__import__('django.utils.timezone', fromlist=['localdate']).localdate(),
+            closed_by=self.user,
+        )
+
+        with self.assertRaises(ValidationError):
+            self.make_payment()
+
+        self.assertEqual(Payment.objects.count(), 0)
+        self.assertEqual(PartyLedgerEntry.objects.count(), 0)
+
     def test_received_money_reduces_party_balance(self):
         payment, created = self.make_payment()
 
