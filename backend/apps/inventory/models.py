@@ -1,6 +1,7 @@
 import uuid
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.db import models
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.core.exceptions import ValidationError
@@ -230,6 +231,15 @@ class InventoryMovement(models.Model):
                 raise ValidationError({
                     'party': 'شخص و گردش موجودی باید متعلق به یک فروشگاه باشند.'
                 })
+
+        user_model = get_user_model()
+        creator_shop_id = user_model.objects.filter(
+            pk=self.created_by_id
+        ).values_list('shop_id', flat=True).first()
+        if creator_shop_id != self.shop_id:
+            raise ValidationError({
+                'created_by': 'ثبت‌کننده و گردش موجودی باید متعلق به یک فروشگاه باشند.'
+            })
 
     def save(self, *args, **kwargs):
         if self.pk and type(self).objects.filter(pk=self.pk).exists():
