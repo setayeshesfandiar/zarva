@@ -27,6 +27,9 @@ class DeviceJWTAuthentication(JWTAuthentication):
     """
 
     def authenticate(self, request):
+        if request.path.endswith(("/auth/login/", "/auth/register/", "/auth/refresh/")):
+            return None
+
         raw_cookie_token = request.COOKIES.get(settings.AUTH_ACCESS_COOKIE)
         if raw_cookie_token:
             enforce_csrf(request)
