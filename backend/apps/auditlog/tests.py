@@ -86,6 +86,20 @@ class AuditLogSignalTests(TestCase):
         self.assertNotIn('password', log.changes)
 
 
+    def test_shop_delete_is_audited_without_dangling_shop_reference(self):
+        shop = Shop.objects.create(name='Shop To Delete')
+        shop_id = shop.pk
+
+        shop.delete()
+
+        log = AuditLog.objects.get(
+            shop__isnull=True,
+            entity_type='shops.Shop',
+            entity_id=str(shop_id),
+            action=AuditLog.Action.DELETE,
+        )
+        self.assertEqual(log.changes['before']['name'], 'Shop To Delete')
+
     def test_user_shop_transfer_is_audited_in_actor_shop(self):
         destination_shop = Shop.objects.create(name='Destination Shop')
         token = set_audit_context({
