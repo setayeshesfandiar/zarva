@@ -41,7 +41,7 @@ if not SECRET_KEY:
         "DJANGO_SECRET_KEY is missing from backend/.env"
     )
 
-DEBUG = env_bool("DJANGO_DEBUG", True)
+DEBUG = env_bool("DJANGO_DEBUG", False)
 
 ALLOWED_HOSTS = env_list(
     "DJANGO_ALLOWED_HOSTS",
@@ -202,9 +202,15 @@ REST_FRAMEWORK = {
         "rest_framework.parsers.JSONParser",
     ],
     "DEFAULT_AUTHENTICATION_CLASSES": [
-    "apps.accounts.authentication.DeviceJWTAuthentication",
+        "apps.accounts.authentication.DeviceJWTAuthentication",
     ],
-    
+    "DEFAULT_THROTTLE_RATES": {
+        "login": "5/min",
+        "register": "3/hour",
+        "refresh": "30/hour",
+        "anon": "60/hour",
+        "user": "120/hour",
+    },
 }
 
 
@@ -243,10 +249,25 @@ CORS_ALLOWED_ORIGINS = env_list(
 
 CORS_ALLOW_CREDENTIALS = True
 
+# JWTs are stored in HttpOnly cookies, never exposed to browser JavaScript.
+AUTH_ACCESS_COOKIE = os.getenv("AUTH_ACCESS_COOKIE", "zarva_access")
+AUTH_REFRESH_COOKIE = os.getenv("AUTH_REFRESH_COOKIE", "zarva_refresh")
+AUTH_COOKIE_SECURE = env_bool("AUTH_COOKIE_SECURE", not DEBUG)
+AUTH_COOKIE_SAMESITE = os.getenv("AUTH_COOKIE_SAMESITE", "Lax").strip()
+AUTH_COOKIE_DOMAIN = os.getenv("AUTH_COOKIE_DOMAIN") or None
+if AUTH_COOKIE_SAMESITE not in {"Lax", "Strict", "None"}:
+    raise RuntimeError("AUTH_COOKIE_SAMESITE must be Lax, Strict, or None")
+if AUTH_COOKIE_SAMESITE == "None" and not AUTH_COOKIE_SECURE:
+    raise RuntimeError("SameSite=None auth cookies require Secure=True")
+
 
 # ---------------------------------------------------------------------
 # CSRF
 # ---------------------------------------------------------------------
+
+CSRF_COOKIE_HTTPONLY = False  # JavaScript reads only this non-secret CSRF token.
+CSRF_COOKIE_SAMESITE = AUTH_COOKIE_SAMESITE
+CSRF_COOKIE_SECURE = AUTH_COOKIE_SECURE
 
 CSRF_TRUSTED_ORIGINS = env_list(
     "CSRF_TRUSTED_ORIGINS",
