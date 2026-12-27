@@ -19,6 +19,7 @@ from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError
 
+from .authentication import enforce_csrf
 from .models import TrustedDevice
 from .serializers import (
     LoginSerializer,
@@ -158,6 +159,7 @@ class RegisterView(APIView):
     throttle_scope = 'register'
 
     def post(self, request):
+        enforce_csrf(request)
         serializer = RegisterSerializer(data=request.data)
 
         if not serializer.is_valid():
@@ -206,6 +208,7 @@ class LoginView(APIView):
     throttle_scope = 'login'
 
     def post(self, request):
+        enforce_csrf(request)
         serializer = LoginSerializer(data=request.data)
 
         if not serializer.is_valid():
@@ -261,7 +264,6 @@ class RefreshView(APIView):
 
     def post(self, request):
         if request.COOKIES.get(settings.AUTH_REFRESH_COOKIE):
-            from .authentication import enforce_csrf
             enforce_csrf(request)
 
         payload = request.data.copy()
