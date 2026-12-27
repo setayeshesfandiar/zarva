@@ -87,6 +87,76 @@ class PaymentServiceTests(TestCase):
             reversal_of__payment=payment
         ).exists())
 
+    def test_payment_reversal_is_rejected_when_original_payment_day_is_closed(self):
+        from datetime import timedelta
+
+        payment, created = self.make_payment()
+        self.assertTrue(created)
+
+        original_date = timezone.localdate() - timedelta(days=2)
+        Payment.objects.filter(pk=payment.pk).update(
+            created_at=timezone.make_aware(
+                timezone.datetime.combine(
+                    original_date,
+                    timezone.datetime.min.time(),
+                )
+            )
+        )
+        payment.refresh_from_db()
+
+        DailyClosing.objects.create(
+            shop=self.shop,
+            closing_date=original_date,
+            closed_by=self.user,
+        )
+
+        with self.assertRaisesMessage(
+            ValidationError,
+            "روز ثبت پرداخت",
+        ):
+            reverse_payment(
+                payment_id=payment.id,
+                user=self.user,
+                reason="برگشت پرداخت روز تاریخی",
+            )
+
+        self.assertFalse(
+            PartyLedgerEntry.objects.filter(
+                reversal_of__payment=payment
+            ).exists()
+        )
+
+    def test_payment_reversal_is_allowed_when_original_day_is_open_even_if_another_day_is_closed(self):
+        from datetime import timedelta
+
+        payment, created = self.make_payment()
+        self.assertTrue(created)
+
+        original_date = timezone.localdate() - timedelta(days=2)
+        Payment.objects.filter(pk=payment.pk).update(
+            created_at=timezone.make_aware(
+                timezone.datetime.combine(
+                    original_date,
+                    timezone.datetime.min.time(),
+                )
+            )
+        )
+        payment.refresh_from_db()
+
+        DailyClosing.objects.create(
+            shop=self.shop,
+            closing_date=timezone.localdate(),
+            closed_by=self.user,
+        )
+
+        reversal = reverse_payment(
+            payment_id=payment.id,
+            user=self.user,
+            reason="برگشت پرداخت روز باز",
+        )
+
+        self.assertEqual(reversal.reversal_of.payment_id, payment.id)
+
     def test_received_money_reduces_party_balance(self):
         payment, created = self.make_payment()
 
