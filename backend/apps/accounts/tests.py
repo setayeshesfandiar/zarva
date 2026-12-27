@@ -71,6 +71,27 @@ class RegisterAPITests(APITestCase):
             1
         )
 
+    def test_registration_ignores_client_supplied_role_and_shop_id(self):
+        other_shop = Shop.objects.create(name='Attacker Target Shop')
+        payload = self.valid_payload()
+        payload.update({
+            'role': 'ADMIN',
+            'shop': other_shop.pk,
+            'shop_id': other_shop.pk,
+        })
+
+        response = self.client.post(
+            self.url,
+            payload,
+            format='json'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        user = User.objects.get(username='register_test_owner')
+        self.assertEqual(user.role, 'OWNER')
+        self.assertNotEqual(user.shop_id, other_shop.pk)
+        self.assertEqual(Shop.objects.count(), 2)
+
     def test_duplicate_username_is_rejected(self):
         User.objects.create_user(
             username='register_test_owner',
