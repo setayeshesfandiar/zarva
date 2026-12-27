@@ -530,9 +530,6 @@ def reverse_invoice(invoice_id, user, reason):
 
     _get_locked_shop(user.shop_id)
 
-    if DailyClosing.is_date_closed(user.shop_id, timezone.localdate()):
-        raise ValueError("برای ابطال یا مرجوعی ابتدا باید روز بسته‌شده را بازگشایی کنید.")
-
     invoice = (
         Invoice.objects
         .select_for_update(of=("self",))
@@ -546,6 +543,10 @@ def reverse_invoice(invoice_id, user, reason):
 
     if not invoice:
         raise Invoice.DoesNotExist("فاکتور موردنظر پیدا نشد.")
+
+    # Reversal affects the original invoice's accounting day, not necessarily today.
+    if DailyClosing.is_date_closed(invoice.shop_id, invoice.invoice_date):
+        raise ValueError("برای ابطال یا مرجوعی ابتدا باید روز مربوط به فاکتور را بازگشایی کنید.")
 
     if invoice.status != Invoice.Status.FINALIZED:
         raise ValueError(
