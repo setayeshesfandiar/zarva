@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.db.models import Sum
 from django.test import SimpleTestCase, TestCase
+from django.utils import timezone
 
 from rest_framework.test import APIClient
 
@@ -418,7 +419,7 @@ class InvoiceReverseIntegrationTests(InvoiceTestBase):
         invoice.save(update_fields=['status'])
         DailyClosing.objects.create(
             shop=self.shop,
-            closing_date=__import__('django.utils.timezone', fromlist=['localdate']).localdate(),
+            closing_date=timezone.localdate(),
             closed_by=self.user,
         )
 
