@@ -23,6 +23,7 @@ from apps.invoices.services import (
 from apps.payments.models import Payment, PartyLedgerEntry
 from apps.payments.services import create_payment, reverse_payment
 from apps.closing.models import DailyClosing
+from apps.invoices.serializers import InvoiceCreateSerializer
 
 
 # =========================================================
@@ -413,6 +414,27 @@ class InvoiceFinalizeIntegrationTests(InvoiceTestBase):
 # =========================================================
 
 class InvoiceReverseIntegrationTests(InvoiceTestBase):
+
+    def test_serializer_cannot_create_invoice_for_closed_day(self):
+        closed_day = timezone.localdate() - timedelta(days=1)
+        DailyClosing.objects.create(
+            shop=self.shop,
+            closing_date=closed_day,
+            closed_by=self.user,
+        )
+        serializer = InvoiceCreateSerializer(
+            context={'request': type('Request', (), {'user': self.user})()}
+        )
+
+        with self.assertRaises(Exception) as exc:
+            serializer.create({
+                'invoice_type': Invoice.InvoiceType.PURCHASE,
+                'invoice_date': closed_day,
+                'items': [],
+            })
+
+        self.assertIn('این روز بسته شده', str(exc.exception))
+        self.assertFalse(Invoice.objects.filter(invoice_date=closed_day).exists())
 
     def test_reverse_is_rejected_after_day_is_closed(self):
         invoice = self.create_invoice()
