@@ -213,6 +213,23 @@ class InvoiceTestBase(TestCase):
 
 class InvoiceFinalizeIntegrationTests(InvoiceTestBase):
 
+    def test_finalize_is_rejected_after_invoice_day_is_closed(self):
+        invoice = self.create_invoice()
+        DailyClosing.objects.create(
+            shop=self.shop,
+            closing_date=invoice.invoice_date,
+            closed_by=self.user,
+        )
+
+        with self.assertRaises(ValueError):
+            finalize_invoice(invoice.id, self.user)
+
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.status, Invoice.Status.DRAFT)
+        self.assertFalse(InventoryMovement.objects.filter(
+            source_type='INVOICE', source_id=invoice.id
+        ).exists())
+
     def test_finalize_sale_updates_inventory_and_money_ledger_only(self):
         invoice = self.create_invoice()
 
