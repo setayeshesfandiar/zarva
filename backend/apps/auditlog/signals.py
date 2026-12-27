@@ -53,7 +53,9 @@ def _write_log(instance, action, changes):
     # Attribute request-driven changes to the actor's tenant, not a new tenant
     # value being written onto the entity. Shop records remain scoped to themselves.
     if instance._meta.label == 'shops.Shop':
-        shop_id = instance.pk
+        # The Shop row has already been deleted by post_delete. Its audit
+        # record must not point at the now-missing foreign-key target.
+        shop_id = None if action == AuditLog.Action.DELETE else instance.pk
     else:
         shop_id = context.get('shop_id') or _shop_id(instance)
     actor_id = context.get('actor_id')
