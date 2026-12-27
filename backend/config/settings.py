@@ -45,7 +45,7 @@ DEBUG = env_bool("DJANGO_DEBUG", False)
 
 ALLOWED_HOSTS = env_list(
     "DJANGO_ALLOWED_HOSTS",
-    "localhost,127.0.0.1",
+    "localhost,127.0.0.1" if DEBUG else "",
 )
 
 if not DEBUG and not ALLOWED_HOSTS:
@@ -259,6 +259,8 @@ if AUTH_COOKIE_SAMESITE not in {"Lax", "Strict", "None"}:
     raise RuntimeError("AUTH_COOKIE_SAMESITE must be Lax, Strict, or None")
 if AUTH_COOKIE_SAMESITE == "None" and not AUTH_COOKIE_SECURE:
     raise RuntimeError("SameSite=None auth cookies require Secure=True")
+if not DEBUG and not AUTH_COOKIE_SECURE:
+    raise RuntimeError("AUTH_COOKIE_SECURE must be enabled when DEBUG=False")
 
 
 # ---------------------------------------------------------------------
