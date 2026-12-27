@@ -9,6 +9,12 @@ from apps.shops.models import Shop
 class RegisterAPITests(APITestCase):
     url = '/api/v1/auth/register/'
 
+    def setUp(self):
+        response = self.client.get('/api/v1/auth/csrf/')
+        self.client.defaults['HTTP_X_CSRFTOKEN'] = (
+            response.data['data']['csrfToken']
+        )
+
     def valid_payload(self):
         return {
             'username': 'register_test_owner',
@@ -170,6 +176,11 @@ class DeviceManagementAPITests(APITestCase):
             full_name='Device Test Owner',
             shop=self.shop,
             role='OWNER',
+        )
+
+        response = self.client.get('/api/v1/auth/csrf/')
+        self.client.defaults['HTTP_X_CSRFTOKEN'] = (
+            response.data['data']['csrfToken']
         )
 
     def login_device(self, device_id, device_name):
