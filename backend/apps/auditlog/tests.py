@@ -86,6 +86,31 @@ class AuditLogSignalTests(TestCase):
         self.assertNotIn('password', log.changes)
 
 
+    def test_user_shop_transfer_is_audited_in_actor_shop(self):
+        destination_shop = Shop.objects.create(name='Destination Shop')
+        token = set_audit_context({
+            'actor_id': self.user.pk,
+            'shop_id': self.shop.pk,
+            'method': 'PATCH',
+            'path': '/api/v1/users/2/',
+            'ip_address': '127.0.0.1',
+        })
+        try:
+            self.user.shop = destination_shop
+            self.user.save(update_fields=['shop'])
+        finally:
+            reset_audit_context(token)
+
+        log = AuditLog.objects.get(
+            entity_type='accounts.User',
+            entity_id=str(self.user.pk),
+            action=AuditLog.Action.UPDATE,
+        )
+        self.assertEqual(log.shop_id, self.shop.pk)
+        self.assertEqual(log.changes['shop_id']['before'], self.shop.pk)
+        self.assertEqual(log.changes['shop_id']['after'], destination_shop.pk)
+
+
 class AuditLogApiTests(TestCase):
     def setUp(self):
         self.shop = Shop.objects.create(name='Owner Shop')
