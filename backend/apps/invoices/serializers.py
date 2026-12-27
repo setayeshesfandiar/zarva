@@ -9,6 +9,7 @@ from rest_framework import serializers
 from apps.goldrates.models import GoldRate
 from apps.inventory.models import InventoryItem
 from apps.parties.models import Party
+from apps.closing.models import DailyClosing
 
 from .models import Invoice, InvoiceItem
 from .services import (
@@ -327,6 +328,10 @@ class InvoiceCreateSerializer(serializers.Serializer):
             'invoice_date',
             timezone.localdate(),
         )
+        if DailyClosing.is_date_closed(shop.id, invoice_date):
+            raise serializers.ValidationError(
+                'این روز بسته شده است و امکان ثبت فاکتور وجود ندارد.'
+            )
         notes = validated_data.pop('notes', '')
 
         gold_rate = GoldRate.objects.filter(
