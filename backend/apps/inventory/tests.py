@@ -9,6 +9,8 @@ from rest_framework.test import APITestCase
 from apps.accounts.models import User
 from apps.shops.models import Shop
 from apps.parties.models import Party
+from apps.closing.models import DailyClosing
+from django.utils import timezone
 from apps.inventory.models import InventoryItem, InventoryMovement
 
 
