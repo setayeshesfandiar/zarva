@@ -22,6 +22,7 @@ export function messageFor(err: unknown): string {
     const m = MESSAGES[err.error.code];
     if (m) return m;
     if (err.status >= 500) return MESSAGES.INTERNAL_ERROR;
+    if (err.status >= 400 && err.error.message) return err.error.message;
   }
   return "خطایی رخ داد. دوباره تلاش کنید.";
 }

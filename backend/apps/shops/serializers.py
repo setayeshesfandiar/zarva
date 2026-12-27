@@ -1,9 +1,37 @@
+from decimal import Decimal
 from rest_framework import serializers
 
 from .models import Shop
 
 
 class ShopSerializer(serializers.ModelSerializer):
+    default_karat = serializers.IntegerField(
+        min_value=1,
+        max_value=1000,
+        required=False,
+    )
+    default_wage_percent = serializers.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        min_value=Decimal('0'),
+        max_value=Decimal('100'),
+        required=False,
+    )
+    default_profit_percent = serializers.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        min_value=Decimal('0'),
+        max_value=Decimal('100'),
+        required=False,
+    )
+    default_tax_percent = serializers.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        min_value=Decimal('0'),
+        max_value=Decimal('100'),
+        required=False,
+    )
+
     class Meta:
         model = Shop
         fields = [

@@ -1,4 +1,5 @@
 import { api } from "./client";
+import { localDate } from "./closing";
 import { USE_MOCK_PURCHASES as USE_MOCK } from "./config";
 import { mockAddItem } from "./inventory";
 
@@ -75,7 +76,7 @@ export async function previewPurchase(input: {
     method: "POST",
     body: JSON.stringify({
       invoice_type: "PURCHASE",
-      invoice_date: new Date().toISOString().slice(0, 10),
+      invoice_date: localDate(),
       items: [purchaseItem(input)],
     }),
   });
@@ -111,7 +112,7 @@ export async function createPurchase(input: PurchaseInput): Promise<PurchaseResu
     method: "POST",
     body: JSON.stringify({
       invoice_type: "PURCHASE",
-      invoice_date: new Date().toISOString().slice(0, 10),
+      invoice_date: localDate(),
       party_id: input.partyId,
       items: [purchaseItem(input)],
     }),

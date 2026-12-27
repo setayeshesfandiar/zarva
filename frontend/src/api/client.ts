@@ -32,6 +32,9 @@ async function doRefresh(): Promise<boolean> {
     if (!res.ok) return false;
     const body = await res.json();
     localStorage.setItem("access", body.data.access);
+    if (body.data.refresh) {
+      localStorage.setItem("refresh", body.data.refresh);
+    }
     return true;
   } catch {
     return false;
@@ -51,6 +54,7 @@ function clearSession() {
   localStorage.removeItem("access");
   localStorage.removeItem("refresh");
   localStorage.removeItem("user");
+  localStorage.removeItem("mock_settings");
 }
 
 export async function api<T>(
@@ -80,8 +84,11 @@ export async function api<T>(
   }
 
   // توکن منقضی شده: یک بار تازه می‌کنیم و همان درخواست را تکرار می‌کنیم
-  const isAuthPath = path.startsWith("/auth/");
-  if (res.status === 401 && !retried && !isAuthPath) {
+  const skipRefresh =
+    path === "/auth/login/" ||
+    path === "/auth/register/" ||
+    path === "/auth/refresh/";
+  if (res.status === 401 && !retried && !skipRefresh) {
     const ok = await refreshOnce();
     if (ok) return api<T>(path, options, true);
     clearSession();
