@@ -60,6 +60,32 @@ class AuditLogSignalTests(TestCase):
         self.assertEqual(log.request_path, '/api/v1/parties/')
 
 
+    def test_user_role_change_is_audited_without_password_data(self):
+        token = set_audit_context({
+            'actor_id': self.user.pk,
+            'shop_id': self.shop.pk,
+            'method': 'PATCH',
+            'path': '/api/v1/users/2/',
+            'ip_address': '127.0.0.1',
+        })
+        try:
+            self.user.role = 'STAFF'
+            self.user.set_password('AnotherStrongPass!2026')
+            self.user.save()
+        finally:
+            reset_audit_context(token)
+
+        log = AuditLog.objects.get(
+            shop=self.shop,
+            entity_type='accounts.User',
+            entity_id=str(self.user.pk),
+            action=AuditLog.Action.UPDATE,
+        )
+        self.assertEqual(log.changes['role']['before'], 'OWNER')
+        self.assertEqual(log.changes['role']['after'], 'STAFF')
+        self.assertNotIn('password', log.changes)
+
+
 class AuditLogApiTests(TestCase):
     def setUp(self):
         self.shop = Shop.objects.create(name='Owner Shop')
