@@ -432,9 +432,12 @@ class DeviceRevokeView(APIView):
         device.revoked_at = timezone.now()
         device.save(update_fields=['is_active', 'revoked_at'])
 
-        return success_response({
+        response = success_response({
             'message': 'دستگاه با موفقیت از حساب خارج شد.'
         })
+        if str(request.auth.get('sid')) == str(device.session_id):
+            return clear_auth_cookies(response)
+        return response
 
 
 class LogoutAllDevicesView(APIView):
@@ -499,6 +502,7 @@ class ChangePasswordView(APIView):
         user.set_password(new_password)
         user.save(update_fields=['password'])
 
-        return success_response({
+        response = success_response({
             'message': 'رمز عبور تغییر کرد. برای ادامه دوباره وارد شوید.'
         })
+        return clear_auth_cookies(response)
