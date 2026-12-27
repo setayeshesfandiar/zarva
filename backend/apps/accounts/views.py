@@ -8,6 +8,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+from django.utils.cache import patch_vary_headers
 
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -83,6 +84,9 @@ def set_csrf_cookie(request, response):
         path=settings.CSRF_COOKIE_PATH,
         domain=settings.CSRF_COOKIE_DOMAIN,
     )
+    response['Cache-Control'] = 'no-store'
+    response['Pragma'] = 'no-cache'
+    patch_vary_headers(response, ('Cookie',))
     return token
 
 
@@ -107,17 +111,7 @@ def set_auth_cookies(request, response, tokens):
         path='/api/v1/auth/',
         domain=settings.AUTH_COOKIE_DOMAIN,
     )
-    # This cookie is deliberately readable by the frontend; it contains no JWT.
-    response.set_cookie(
-        settings.CSRF_COOKIE_NAME,
-        get_token(request),
-        max_age=settings.CSRF_COOKIE_AGE,
-        httponly=False,
-        secure=settings.CSRF_COOKIE_SECURE,
-        samesite=settings.CSRF_COOKIE_SAMESITE,
-        path=settings.CSRF_COOKIE_PATH,
-        domain=settings.CSRF_COOKIE_DOMAIN,
-    )
+    set_csrf_cookie(request, response)
     return response
 
 
@@ -147,9 +141,7 @@ class CsrfTokenView(APIView):
 
     def get(self, request):
         response = success_response({'csrfToken': ''})
-        response.data['data']['csrfToken'] = set_csrf_cookie(
-            request, response
-        )
+        response.data['data']['csrfToken'] = set_csrf_cookie(request, response)
         return response
 
 
