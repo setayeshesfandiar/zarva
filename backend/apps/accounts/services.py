@@ -16,6 +16,9 @@ def issue_device_tokens(user, device_id, device_name):
     user = User.objects.select_for_update().get(pk=user.pk)
 
     # اگر همین دستگاه قبلاً نشست فعال داشته، نشست قبلی بسته می‌شود.
+    replaced_count = TrustedDevice.objects.filter(
+        user=user, device_id=device_id, is_active=True
+    ).count()
     TrustedDevice.objects.filter(
         user=user,
         device_id=device_id,
@@ -24,6 +27,12 @@ def issue_device_tokens(user, device_id, device_name):
         is_active=False,
         revoked_at=timezone.now(),
     )
+
+    if replaced_count:
+        record_security_event(
+            user, 'session_replaced',
+            details={'replaced_session_count': replaced_count},
+        )
 
     device = TrustedDevice.objects.create(
         user=user,
