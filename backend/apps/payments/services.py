@@ -32,6 +32,10 @@ def create_payment(*, user, validated_data):
     if not shop:
         raise ValidationError("فروشگاه معتبر نیست.")
 
+    # Serialize payment creation with day closing: both operations lock Shop first.
+    if DailyClosing.is_date_closed(shop_id, timezone.localdate()):
+        raise ValidationError("این روز بسته شده است و امکان ثبت پرداخت جدید وجود ندارد.")
+
     party_data = validated_data["party"]
     party_id = party_data.id
 
