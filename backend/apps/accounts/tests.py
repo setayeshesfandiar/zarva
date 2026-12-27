@@ -1,4 +1,5 @@
 
+from django.core.cache import cache
 from rest_framework.test import APIClient, APITestCase
 from rest_framework import status
 
@@ -10,6 +11,7 @@ class RegisterAPITests(APITestCase):
     url = '/api/v1/auth/register/'
 
     def setUp(self):
+        cache.clear()
         self.client = APIClient(enforce_csrf_checks=True)
         response = self.client.get('/api/v1/auth/csrf/')
         self.client.defaults['HTTP_X_CSRFTOKEN'] = (
@@ -164,6 +166,7 @@ class DeviceManagementAPITests(APITestCase):
     password = 'Qx!7mP#vL9sR2@kT'
 
     def setUp(self):
+        cache.clear()
         self.client = APIClient(enforce_csrf_checks=True)
         self.shop = Shop.objects.create(
             name='Device Test Shop',
