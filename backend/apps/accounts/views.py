@@ -27,7 +27,7 @@ from .serializers import (
     RegisterSerializer,
     RefreshTokenSerializer,
 )
-from .services import issue_device_tokens
+from .services import issue_device_tokens, record_security_event
 
 
 User = get_user_model()
@@ -189,6 +189,8 @@ class RegisterView(APIView):
             data.get('device_name') or 'دستگاه فعلی',
         )
 
+        record_security_event(user, 'registration_completed', session_id=RefreshToken(result['refresh']).get('sid'))
+
         return auth_success_response(
             request, user, result, status.HTTP_201_CREATED
         )
@@ -245,6 +247,8 @@ class LoginView(APIView):
             data.get('device_id') or default_device_id(),
             data.get('device_name') or 'دستگاه فعلی',
         )
+
+        record_security_event(user, 'login_success', session_id=RefreshToken(result['refresh']).get('sid'))
 
         return auth_success_response(request, user, result)
 
@@ -364,6 +368,7 @@ class LogoutView(APIView):
             device.revoked_at = timezone.now()
             device.save(update_fields=['is_active', 'revoked_at'])
 
+        record_security_event(request.user, 'logout', session_id=device.session_id)
         response = success_response({
             'message': 'با موفقیت از این دستگاه خارج شدید.'
         })
@@ -424,6 +429,7 @@ class DeviceRevokeView(APIView):
         device.revoked_at = timezone.now()
         device.save(update_fields=['is_active', 'revoked_at'])
 
+        record_security_event(request.user, 'device_revoked', session_id=device.session_id)
         response = success_response({
             'message': 'دستگاه با موفقیت از حساب خارج شد.'
         })
@@ -436,6 +442,7 @@ class LogoutAllDevicesView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        revoked_count = TrustedDevice.objects.filter(user=request.user, is_active=True).count()
         TrustedDevice.objects.filter(
             user=request.user,
             is_active=True,
@@ -443,6 +450,7 @@ class LogoutAllDevicesView(APIView):
             is_active=False,
             revoked_at=timezone.now(),
         )
+        record_security_event(request.user, 'logout_all', details={'revoked_session_count': revoked_count})
 
         response = success_response({
             'message': 'تمام دستگاه‌ها از حساب خارج شدند.'
@@ -493,6 +501,7 @@ class ChangePasswordView(APIView):
 
         user.set_password(new_password)
         user.save(update_fields=['password'])
+        record_security_event(user, 'password_changed')
 
         response = success_response({
             'message': 'رمز عبور تغییر کرد. برای ادامه دوباره وارد شوید.'
