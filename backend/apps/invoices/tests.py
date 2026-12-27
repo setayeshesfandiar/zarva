@@ -412,6 +412,25 @@ class InvoiceFinalizeIntegrationTests(InvoiceTestBase):
 
 class InvoiceReverseIntegrationTests(InvoiceTestBase):
 
+    def test_reverse_is_rejected_after_day_is_closed(self):
+        invoice = self.create_invoice()
+        invoice.status = Invoice.Status.FINALIZED
+        invoice.save(update_fields=['status'])
+        DailyClosing.objects.create(
+            shop=self.shop,
+            closing_date=__import__('django.utils.timezone', fromlist=['localdate']).localdate(),
+            closed_by=self.user,
+        )
+
+        with self.assertRaises(ValueError):
+            reverse_invoice(invoice.id, self.user, 'ابطال آزمایشی')
+
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.status, Invoice.Status.FINALIZED)
+        self.assertFalse(InventoryMovement.objects.filter(
+            source_type='INVOICE_REVERSAL', source_id=invoice.id
+        ).exists())
+
     def test_reverse_sale_restores_inventory_and_ledger(self):
         invoice = self.create_invoice()
 
