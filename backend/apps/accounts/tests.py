@@ -48,8 +48,11 @@ class RegisterAPITests(APITestCase):
             'Qx!7mP#vL9sR2@kT'
         )
 
-        self.assertIn('access', response.data['data'])
-        self.assertIn('refresh', response.data['data'])
+        self.assertNotIn('access', response.data['data'])
+        self.assertNotIn('refresh', response.data['data'])
+        self.assertTrue(response.cookies['zarva_access']['httponly'])
+        self.assertTrue(response.cookies['zarva_refresh']['httponly'])
+        self.assertFalse(response.cookies['csrftoken']['httponly'])
 
         self.assertEqual(
             TrustedDevice.objects.filter(
@@ -137,8 +140,10 @@ class RegisterAPITests(APITestCase):
             status.HTTP_200_OK
         )
 
-        self.assertIn('access', login_response.data['data'])
-        self.assertIn('refresh', login_response.data['data'])
+        self.assertNotIn('access', login_response.data['data'])
+        self.assertNotIn('refresh', login_response.data['data'])
+        self.assertIn('zarva_access', login_response.cookies)
+        self.assertIn('zarva_refresh', login_response.cookies)
 
 
 class DeviceManagementAPITests(APITestCase):
@@ -185,12 +190,19 @@ class DeviceManagementAPITests(APITestCase):
             response.data
         )
 
-        return response.data['data']
+        self.client.defaults['HTTP_X_CSRFTOKEN'] = response.cookies[
+            'csrftoken'
+        ].value
+        return {
+            'access': response.cookies['zarva_access'].value,
+            'refresh': response.cookies['zarva_refresh'].value,
+        }
 
     def authenticate_access(self, access):
-        self.client.credentials(
-            HTTP_AUTHORIZATION=f'Bearer {access}'
-        )
+        self.client.cookies['zarva_access'] = access
+        csrf = self.client.cookies.get('csrftoken')
+        if csrf:
+            self.client.defaults['HTTP_X_CSRFTOKEN'] = csrf.value
 
     def test_two_devices_can_login_simultaneously(self):
         first = self.login_device('device-1', 'Chrome')
@@ -209,21 +221,8 @@ class DeviceManagementAPITests(APITestCase):
         self.login_device('device-1', 'Chrome')
         self.login_device('device-2', 'Firefox')
 
-        response = self.client.post(
-            self.login_url,
-            {
-                'username': self.user.username,
-                'password': self.password,
-                'device_id': 'device-3',
-                'device_name': 'Edge',
-            },
-            format='json'
-        )
-
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-
-        access = response.data['data']['access']
-        self.authenticate_access(access)
+        third = self.login_device('device-3', 'Edge')
+        self.authenticate_access(third['access'])
 
         response = self.client.get(self.devices_url)
 
@@ -310,9 +309,10 @@ class DeviceManagementAPITests(APITestCase):
 
         old_refresh = tokens['refresh']
 
+        self.client.cookies['zarva_refresh'] = old_refresh
         response = self.client.post(
             self.refresh_url,
-            {'refresh': old_refresh},
+            {},
             format='json'
         )
 
@@ -322,14 +322,18 @@ class DeviceManagementAPITests(APITestCase):
             response.data
         )
 
-        new_refresh = response.data['data']['refresh']
+        new_refresh = response.cookies['zarva_refresh'].value
 
         self.assertNotEqual(old_refresh, new_refresh)
+        self.client.defaults['HTTP_X_CSRFTOKEN'] = response.cookies[
+            'csrftoken'
+        ].value
 
         # استفاده مجدد از Refresh Token قبلی باید رد شود.
+        self.client.cookies['zarva_refresh'] = old_refresh
         response = self.client.post(
             self.refresh_url,
-            {'refresh': old_refresh},
+            {},
             format='json'
         )
 
@@ -339,9 +343,10 @@ class DeviceManagementAPITests(APITestCase):
         )
 
         # Refresh Token جدید باید معتبر باشد.
+        self.client.cookies['zarva_refresh'] = new_refresh
         response = self.client.post(
             self.refresh_url,
-            {'refresh': new_refresh},
+            {},
             format='json'
         )
 
@@ -389,9 +394,10 @@ class DeviceManagementAPITests(APITestCase):
         )
 
         # Refresh Token قدیمی نیز باید رد شود.
+        self.client.cookies['zarva_refresh'] = tokens['refresh']
         response = self.client.post(
             self.refresh_url,
-            {'refresh': tokens['refresh']},
+            {},
             format='json'
         )
 
