@@ -783,3 +783,98 @@ class ProductIdentifierAndQrAPITests(APITestCase):
         )
         response = self.client.get(f'/api/v1/qr/{product.qr_code_id}/')
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+
+class InventoryMovementWriteProtectionTests(TestCase):
+    def setUp(self):
+        self.shop = Shop.objects.create(name='Movement protection shop')
+        self.other_shop = Shop.objects.create(name='Other movement shop')
+        self.user = User.objects.create_user(
+            username='movement_protection_user',
+            password='TestPass123!',
+            full_name='Movement protection user',
+            shop=self.shop,
+        )
+        self.product = InventoryItem.objects.create(
+            shop=self.shop,
+            name='Protected product',
+            category='NEW_GOLD',
+            purity=750,
+            weight_grams=Decimal('2.000'),
+        )
+        self.other_product = InventoryItem.objects.create(
+            shop=self.other_shop,
+            name='Foreign product',
+            category='NEW_GOLD',
+            purity=750,
+            weight_grams=Decimal('2.000'),
+        )
+
+    def build_movement(self, product=None, shop=None):
+        return InventoryMovement(
+            shop=shop or self.shop,
+            product=product or self.product,
+            movement_type='ADJUSTMENT',
+            quantity_change=1,
+            weight_change_grams=Decimal('1.000'),
+            created_by=self.user,
+        )
+
+    def test_bulk_create_rejects_cross_shop_product(self):
+        with self.assertRaises(ValidationError):
+            InventoryMovement.objects.bulk_create([
+                self.build_movement(product=self.other_product)
+            ])
+        self.assertFalse(
+            InventoryMovement.objects.filter(product=self.other_product).exists()
+        )
+
+    def test_bulk_create_accepts_consistent_movements(self):
+        created = InventoryMovement.objects.bulk_create([
+            self.build_movement(),
+        ])
+        self.assertEqual(len(created), 1)
+        self.assertTrue(
+            InventoryMovement.objects.filter(
+                pk=created[0].pk,
+                shop=self.shop,
+                product=self.product,
+            ).exists()
+        )
+
+    def test_queryset_update_is_blocked(self):
+        movement = InventoryMovement.objects.create(
+            **self.build_movement().__dict__
+        )
+        with self.assertRaises(ValidationError):
+            InventoryMovement.objects.filter(pk=movement.pk).update(
+                shop=self.other_shop
+            )
+
+    def test_bulk_update_is_blocked(self):
+        movement = InventoryMovement.objects.create(
+            shop=self.shop,
+            product=self.product,
+            movement_type='ADJUSTMENT',
+            quantity_change=1,
+            weight_change_grams=Decimal('1.000'),
+            created_by=self.user,
+        )
+        movement.reason = 'tampered'
+        with self.assertRaises(ValidationError):
+            InventoryMovement.objects.bulk_update([movement], ['reason'])
+
+    def test_existing_movement_cannot_be_saved_or_deleted(self):
+        movement = InventoryMovement.objects.create(
+            shop=self.shop,
+            product=self.product,
+            movement_type='ADJUSTMENT',
+            quantity_change=1,
+            weight_change_grams=Decimal('1.000'),
+            created_by=self.user,
+        )
+        movement.reason = 'tampered'
+        with self.assertRaises(ValidationError):
+            movement.save()
+        with self.assertRaises(ValidationError):
+            movement.delete()
