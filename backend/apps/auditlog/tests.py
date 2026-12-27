@@ -37,7 +37,7 @@ class AuditLogSignalTests(TestCase):
         party = Party.objects.create(shop=self.shop, full_name='Delete Me', roles=['CUSTOMER'])
         party_id = party.pk
         party.delete()
-        log = AuditLog.objects.get(shop=self.shop, entity_type='parties.Party', entity_id=str(party_id))
+        log = AuditLog.objects.get(shop=self.shop, entity_type='parties.Party', entity_id=str(party_id), action=AuditLog.Action.DELETE)
         self.assertEqual(log.action, AuditLog.Action.DELETE)
         self.assertEqual(log.changes['before']['full_name'], 'Delete Me')
 
