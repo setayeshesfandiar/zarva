@@ -87,6 +87,8 @@ class InventoryItem(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    objects = InventoryMovementQuerySet.as_manager()
+
     class Meta:
         ordering = ['-created_at']
         indexes = [
@@ -111,6 +113,29 @@ class InventoryItem(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class InventoryMovementQuerySet(models.QuerySet):
+    def bulk_create(self, objs, *args, **kwargs):
+        objects = list(objs)
+        for obj in objects:
+            obj.validate_shop_consistency()
+        return super().bulk_create(objects, *args, **kwargs)
+
+    def bulk_update(self, objs, fields, *args, **kwargs):
+        raise ValidationError(
+            'گردش موجودی قابل ویرایش گروهی نیست؛ برای اصلاح، گردش معکوس ثبت کنید.'
+        )
+
+    def update(self, **kwargs):
+        raise ValidationError(
+            'گردش موجودی غیرقابل‌تغییر است؛ برای اصلاح، گردش معکوس ثبت کنید.'
+        )
+
+    def delete(self):
+        raise ValidationError(
+            'گردش موجودی قابل حذف نیست؛ برای اصلاح، گردش معکوس ثبت کنید.'
+        )
 
 
 class InventoryMovement(models.Model):
@@ -186,7 +211,7 @@ class InventoryMovement(models.Model):
             models.Index(fields=['product', 'created_at']),
         ]
 
-    def save(self, *args, **kwargs):
+    def validate_shop_consistency(self):
         product_shop_id = InventoryItem.objects.filter(
             pk=self.product_id
         ).values_list('shop_id', flat=True).first()
@@ -206,7 +231,18 @@ class InventoryMovement(models.Model):
                     'party': 'شخص و گردش موجودی باید متعلق به یک فروشگاه باشند.'
                 })
 
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError(
+                'گردش موجودی غیرقابل‌تغییر است؛ برای اصلاح، گردش معکوس ثبت کنید.'
+            )
+        self.validate_shop_consistency()
         return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError(
+            'گردش موجودی قابل حذف نیست؛ برای اصلاح، گردش معکوس ثبت کنید.'
+        )
 
     def __str__(self):
         return f'{self.product.name} - {self.movement_type}'
