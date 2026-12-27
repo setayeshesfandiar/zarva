@@ -50,6 +50,9 @@ function getDeviceName(): string {
 }
 
 function saveSession(user: User) {
+  // Remove tokens left by pre-HttpOnly versions of the app.
+  localStorage.removeItem("access");
+  localStorage.removeItem("refresh");
   // JWTs live only in HttpOnly cookies; JavaScript stores user display data only.
   localStorage.setItem("user", JSON.stringify(user));
 }
