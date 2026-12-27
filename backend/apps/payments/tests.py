@@ -67,6 +67,26 @@ class PaymentServiceTests(TestCase):
         self.assertEqual(Payment.objects.count(), 0)
         self.assertEqual(PartyLedgerEntry.objects.count(), 0)
 
+    def test_payment_reversal_is_rejected_after_day_is_closed(self):
+        payment, created = self.make_payment()
+        self.assertTrue(created)
+        DailyClosing.objects.create(
+            shop=self.shop,
+            closing_date=timezone.localdate(),
+            closed_by=self.user,
+        )
+
+        with self.assertRaises(ValidationError):
+            reverse_payment(
+                payment_id=payment.id,
+                user=self.user,
+                reason='برگشت آزمایشی',
+            )
+
+        self.assertFalse(PartyLedgerEntry.objects.filter(
+            reversal_of__payment=payment
+        ).exists())
+
     def test_received_money_reduces_party_balance(self):
         payment, created = self.make_payment()
 
