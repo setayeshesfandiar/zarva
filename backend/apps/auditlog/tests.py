@@ -1,7 +1,10 @@
-from django.test import TestCase
+from django.http import HttpResponse
+from django.test import RequestFactory, TestCase
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
+from apps.accounts.services import issue_device_tokens
+from apps.auditlog.middleware import AuditContextMiddleware
 from apps.shops.models import Shop
 from .context import set_audit_context, reset_audit_context
 from .models import AuditLog
@@ -30,6 +33,32 @@ class AuditLogSignalTests(TestCase):
         self.assertEqual(logs[1].changes['full_name']['before'], 'Test Customer')
         self.assertEqual(logs[1].changes['full_name']['after'], 'Updated Customer')
 
+    def test_party_delete_is_recorded(self):
+        party = Party.objects.create(shop=self.shop, full_name='Delete Me', roles=['CUSTOMER'])
+        party_id = party.pk
+        party.delete()
+        log = AuditLog.objects.get(shop=self.shop, entity_type='parties.Party', entity_id=str(party_id))
+        self.assertEqual(log.action, AuditLog.Action.DELETE)
+        self.assertEqual(log.changes['before']['full_name'], 'Delete Me')
+
+    def test_bearer_token_context_records_actor_for_model_changes(self):
+        tokens = issue_device_tokens(self.user, 'audit-test-device', 'Audit test')
+        request = RequestFactory().post(
+            '/api/v1/parties/',
+            HTTP_AUTHORIZATION=f"Bearer {tokens['access']}",
+        )
+
+        def create_party(_request):
+            Party.objects.create(shop=self.shop, full_name='JWT Customer', roles=['CUSTOMER'])
+            return HttpResponse(status=201)
+
+        response = AuditContextMiddleware(create_party)(request)
+        self.assertEqual(response.status_code, 201)
+        log = AuditLog.objects.get(shop=self.shop, entity_type='parties.Party', changes__after__full_name='JWT Customer')
+        self.assertEqual(log.actor, self.user)
+        self.assertEqual(log.request_method, 'POST')
+        self.assertEqual(log.request_path, '/api/v1/parties/')
+
 
 class AuditLogApiTests(TestCase):
     def setUp(self):
@@ -48,6 +77,28 @@ class AuditLogApiTests(TestCase):
         response = self.client.get('/api/v1/audit-logs/')
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data['pagination']['total_items'], 1)
+
+    def test_unauthenticated_user_cannot_read_audit_logs(self):
+        response = self.client.get('/api/v1/audit-logs/')
+        self.assertEqual(response.status_code, 401)
+
+    def test_owner_can_read_logs_with_real_bearer_token(self):
+        AuditLog.objects.create(shop=self.shop, action='CREATE', entity_type='parties.Party', entity_id='token-1', changes={})
+        tokens = issue_device_tokens(self.owner, 'owner-api-device', 'Owner API test')
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens['access']}")
+        response = self.client.get('/api/v1/audit-logs/')
+        self.assertEqual(response.status_code, 200)
+        self.assertGreaterEqual(response.data['pagination']['total_items'], 1)
+
+    def test_invalid_action_filter_returns_400(self):
+        self.client.force_authenticate(self.owner)
+        response = self.client.get('/api/v1/audit-logs/?action=INVALID')
+        self.assertEqual(response.status_code, 400)
+
+    def test_invalid_date_filter_returns_400(self):
+        self.client.force_authenticate(self.owner)
+        response = self.client.get('/api/v1/audit-logs/?date_from=not-a-date')
+        self.assertEqual(response.status_code, 400)
 
     def test_staff_cannot_read_audit_logs(self):
         self.client.force_authenticate(self.staff)
