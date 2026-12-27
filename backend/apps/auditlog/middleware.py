@@ -1,4 +1,4 @@
-from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.exceptions import AuthenticationFailed, PermissionDenied
 
 from apps.accounts.authentication import DeviceJWTAuthentication
 from .context import set_audit_context, reset_audit_context
@@ -16,7 +16,7 @@ class AuditContextMiddleware:
             try:
                 result = DeviceJWTAuthentication().authenticate(request)
                 user = result[0] if result else None
-            except AuthenticationFailed:
+            except (AuthenticationFailed, PermissionDenied):
                 user = None
 
         token = set_audit_context({
