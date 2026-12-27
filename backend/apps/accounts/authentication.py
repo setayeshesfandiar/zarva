@@ -49,6 +49,12 @@ class DeviceJWTAuthentication(JWTAuthentication):
             return None
 
         user, token = result
+
+        # Deactivated or detached tenants must lose API access immediately,
+        # including access tokens issued before the shop was disabled.
+        if not user.shop_id or not user.shop.is_active:
+            raise AuthenticationFailed("فروشگاه حساب کاربری غیرفعال است.")
+
         session_id = token.get("sid")
         token_version = token.get("ver")
 
