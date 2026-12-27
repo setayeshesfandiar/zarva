@@ -1,7 +1,9 @@
 
 import uuid
 
+from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
+from django.middleware.csrf import get_token
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
@@ -11,6 +13,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework import status
+from rest_framework.throttling import ScopedRateThrottle
 
 from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -60,19 +63,73 @@ def default_device_id():
 
 
 def device_tokens_response(user, device_id, device_name):
-    tokens = issue_device_tokens(
+    return issue_device_tokens(
         user=user,
         device_id=device_id,
         device_name=device_name,
     )
-    return {
-        **tokens,
-        'user': user_data(user),
-    }
+
+
+def set_auth_cookies(request, response, tokens):
+    response.set_cookie(
+        settings.AUTH_ACCESS_COOKIE,
+        tokens['access'],
+        max_age=int(api_settings.ACCESS_TOKEN_LIFETIME.total_seconds()),
+        httponly=True,
+        secure=settings.AUTH_COOKIE_SECURE,
+        samesite=settings.AUTH_COOKIE_SAMESITE,
+        path='/',
+        domain=settings.AUTH_COOKIE_DOMAIN,
+    )
+    response.set_cookie(
+        settings.AUTH_REFRESH_COOKIE,
+        tokens['refresh'],
+        max_age=int(api_settings.REFRESH_TOKEN_LIFETIME.total_seconds()),
+        httponly=True,
+        secure=settings.AUTH_COOKIE_SECURE,
+        samesite=settings.AUTH_COOKIE_SAMESITE,
+        path='/api/v1/auth/',
+        domain=settings.AUTH_COOKIE_DOMAIN,
+    )
+    # This cookie is deliberately readable by the frontend; it contains no JWT.
+    response.set_cookie(
+        settings.CSRF_COOKIE_NAME,
+        get_token(request),
+        max_age=settings.CSRF_COOKIE_AGE,
+        httponly=False,
+        secure=settings.CSRF_COOKIE_SECURE,
+        samesite=settings.CSRF_COOKIE_SAMESITE,
+        path=settings.CSRF_COOKIE_PATH,
+        domain=settings.CSRF_COOKIE_DOMAIN,
+    )
+    return response
+
+
+def auth_success_response(request, user, tokens, status_code=status.HTTP_200_OK):
+    response = success_response(user_data(user), status_code)
+    return set_auth_cookies(request, response, tokens)
+
+
+def clear_auth_cookies(response):
+    response.delete_cookie(
+        settings.AUTH_ACCESS_COOKIE,
+        path='/',
+        domain=settings.AUTH_COOKIE_DOMAIN,
+        samesite=settings.AUTH_COOKIE_SAMESITE,
+    )
+    response.delete_cookie(
+        settings.AUTH_REFRESH_COOKIE,
+        path='/api/v1/auth/',
+        domain=settings.AUTH_COOKIE_DOMAIN,
+        samesite=settings.AUTH_COOKIE_SAMESITE,
+    )
+    return response
 
 
 class RegisterView(APIView):
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'register'
 
     def post(self, request):
         serializer = RegisterSerializer(data=request.data)
@@ -112,11 +169,15 @@ class RegisterView(APIView):
             data.get('device_name') or 'دستگاه فعلی',
         )
 
-        return success_response(result, status.HTTP_201_CREATED)
+        return auth_success_response(
+            request, user, result, status.HTTP_201_CREATED
+        )
 
 
 class LoginView(APIView):
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'login'
 
     def post(self, request):
         serializer = LoginSerializer(data=request.data)
@@ -164,14 +225,18 @@ class LoginView(APIView):
             data.get('device_name') or 'دستگاه فعلی',
         )
 
-        return success_response(result)
+        return auth_success_response(request, user, result)
 
 
 class RefreshView(APIView):
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'refresh'
 
     def post(self, request):
-        serializer = RefreshTokenSerializer(data=request.data)
+        payload = request.data.copy()
+        payload.setdefault('refresh', request.COOKIES.get(settings.AUTH_REFRESH_COOKIE, ''))
+        serializer = RefreshTokenSerializer(data=payload)
 
         if not serializer.is_valid():
             return error_response(
@@ -235,7 +300,8 @@ class RefreshView(APIView):
                     'refresh': str(new_refresh),
                 }
 
-            return success_response(result)
+            response = success_response({'message': 'نشست تمدید شد.'})
+            return set_auth_cookies(request, response, result)
 
         except (
             TokenError,
@@ -275,9 +341,10 @@ class LogoutView(APIView):
             device.revoked_at = timezone.now()
             device.save(update_fields=['is_active', 'revoked_at'])
 
-        return success_response({
+        response = success_response({
             'message': 'با موفقیت از این دستگاه خارج شدید.'
         })
+        return clear_auth_cookies(response)
 
 
 class MeView(APIView):
@@ -351,9 +418,10 @@ class LogoutAllDevicesView(APIView):
             revoked_at=timezone.now(),
         )
 
-        return success_response({
+        response = success_response({
             'message': 'تمام دستگاه‌ها از حساب خارج شدند.'
         })
+        return clear_auth_cookies(response)
 
 
 class ChangePasswordView(APIView):
