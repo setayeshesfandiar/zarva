@@ -22,39 +22,36 @@ const STATUS_LABEL = {
   RETURNED: "بازگشتی",
 };
 
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-// برچسب QR را در یک پنجره‌ی جدا باز می‌کند و چاپ می‌گیرد
-function printLabel(svgMarkup: string, code: string, detail: string): boolean {
+// پنجره چاپ را با DOM API می‌سازد؛ داده‌ها هرگز به‌عنوان HTML تفسیر نمی‌شوند.
+function printLabel(svgElement: SVGSVGElement, code: string, detail: string): boolean {
   const w = window.open("", "_blank", "width=420,height=560");
   if (!w) return false;
-  w.document.write(
-    "<!doctype html><html dir='rtl' lang='fa'><head><meta charset='utf-8'><title>" +
-      escapeHtml(code) +
-      "</title><style>" +
-      "body{font-family:Vazirmatn,Tahoma,sans-serif;text-align:center;margin:24px}" +
-      "svg{width:220px;height:220px}" +
-      ".code{font-size:20px;font-weight:700;margin-top:8px;direction:ltr}" +
-      ".d{font-size:13px;margin-top:4px;color:#444}" +
-      "</style></head><body>" +
-      svgMarkup +
-      "<div class='code'>" +
-      escapeHtml(code) +
-      "</div><div class='d'>" +
-      escapeHtml(detail) +
-      "</div></body></html>"
-  );
-  w.document.close();
+  w.opener = null;
+
+  const doc = w.document;
+  doc.documentElement.lang = "fa";
+  doc.documentElement.dir = "rtl";
+  doc.title = code;
+
+  const style = doc.createElement("style");
+  style.textContent =
+    "body{font-family:Vazirmatn,Tahoma,sans-serif;text-align:center;margin:24px}" +
+    "svg{width:220px;height:220px}" +
+    ".code{font-size:20px;font-weight:700;margin-top:8px;direction:ltr}" +
+    ".d{font-size:13px;margin-top:4px;color:#444}";
+  doc.head.appendChild(style);
+
+  const svg = doc.importNode(svgElement, true);
+  const codeNode = doc.createElement("div");
+  codeNode.className = "code";
+  codeNode.textContent = code;
+  const detailNode = doc.createElement("div");
+  detailNode.className = "d";
+  detailNode.textContent = detail;
+
+  doc.body.replaceChildren(svg, codeNode, detailNode);
   w.focus();
-  setTimeout(() => {
-    w.print();
-  }, 300);
+  w.setTimeout(() => w.print(), 300);
   return true;
 }
 
@@ -154,7 +151,9 @@ export default function PassportPage() {
       formatWeight(item.weight_grams) +
       " گرم · عیار " +
       item.carat.toLocaleString("fa-IR");
-    const ok = printLabel(qrRef.current.innerHTML, item.code, detail);
+    const svg = qrRef.current.querySelector("svg");
+    if (!svg) return;
+    const ok = printLabel(svg, item.code, detail);
     if (!ok) setPrintError("پنجره‌ی چاپ مسدود شد. اجازه‌ی نمایش پنجره‌ی بازشو را بدهید.");
   }
 
