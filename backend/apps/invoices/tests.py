@@ -1,5 +1,6 @@
 ﻿
 from decimal import Decimal
+from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.db.models import Sum
@@ -425,6 +426,26 @@ class InvoiceReverseIntegrationTests(InvoiceTestBase):
 
         with self.assertRaises(ValueError):
             reverse_invoice(invoice.id, self.user, 'ابطال آزمایشی')
+
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.status, Invoice.Status.FINALIZED)
+        self.assertFalse(InventoryMovement.objects.filter(
+            source_type='INVOICE_REVERSAL', source_id=invoice.id
+        ).exists())
+
+    def test_reverse_is_rejected_when_original_invoice_day_is_closed(self):
+        invoice = self.create_invoice()
+        invoice.status = Invoice.Status.FINALIZED
+        invoice.invoice_date = timezone.localdate() - timedelta(days=1)
+        invoice.save(update_fields=['status', 'invoice_date'])
+        DailyClosing.objects.create(
+            shop=self.shop,
+            closing_date=invoice.invoice_date,
+            closed_by=self.user,
+        )
+
+        with self.assertRaises(ValueError):
+            reverse_invoice(invoice.id, self.user, 'ابطال فاکتور روز بسته‌شده')
 
         invoice.refresh_from_db()
         self.assertEqual(invoice.status, Invoice.Status.FINALIZED)
