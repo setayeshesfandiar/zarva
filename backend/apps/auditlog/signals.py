@@ -10,6 +10,8 @@ from .models import AuditLog
 
 
 AUDITED_FIELDS = {
+    # Track privilege and tenant membership changes without ever snapshotting passwords.
+    'accounts.User': ('username', 'full_name', 'role', 'shop_id', 'is_active'),
     'shops.Shop': ('name', 'default_karat', 'default_wage_percent', 'default_profit_percent', 'default_tax_percent', 'is_active'),
     'parties.Party': ('full_name', 'roles', 'is_active'),
     'inventory.InventoryItem': ('product_code', 'category', 'purity', 'weight_grams', 'quantity', 'ownership_type', 'owner_party_id', 'is_active'),
