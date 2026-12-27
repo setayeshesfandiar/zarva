@@ -4,6 +4,7 @@ from rest_framework.test import APIClient, APITestCase
 from rest_framework import status
 
 from apps.accounts.models import User, TrustedDevice
+from apps.auditlog.models import AuditLog
 from apps.shops.models import Shop
 
 
@@ -70,6 +71,13 @@ class RegisterAPITests(APITestCase):
             ).count(),
             1
         )
+        event = AuditLog.objects.get(
+            entity_type='accounts.SecurityEvent',
+            changes__event='registration_completed',
+        )
+        self.assertEqual(event.actor, user)
+        self.assertNotIn('access', event.changes)
+        self.assertNotIn('refresh', event.changes)
 
     def test_registration_ignores_client_supplied_role_and_shop_id(self):
         other_shop = Shop.objects.create(name='Attacker Target Shop')
@@ -330,6 +338,12 @@ class DeviceManagementAPITests(APITestCase):
             ).count(),
             0
         )
+        event = AuditLog.objects.get(
+            entity_type='accounts.SecurityEvent',
+            changes__event='logout_all',
+        )
+        self.assertEqual(event.actor, self.user)
+        self.assertEqual(event.changes['details']['revoked_session_count'], 2)
 
         for token in [first['access'], second['access']]:
             self.authenticate_access(token)
@@ -440,6 +454,13 @@ class DeviceManagementAPITests(APITestCase):
             ).check_password('NewStrongPassword!2026')
         )
 
+        security_event = AuditLog.objects.get(
+            entity_type='accounts.SecurityEvent',
+            changes__event='password_changed',
+        )
+        self.assertEqual(security_event.actor, self.user)
+        self.assertNotIn('password', security_event.changes)
+
         # Access Token قدیمی دیگر معتبر نیست.
         self.authenticate_access(tokens['access'])
 
@@ -462,3 +483,46 @@ class DeviceManagementAPITests(APITestCase):
             response.status_code,
             status.HTTP_401_UNAUTHORIZED
         )
+
+
+class SecurityEventAuditTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient(enforce_csrf_checks=True)
+        self.shop = Shop.objects.create(name='Security Event Shop')
+        self.user = User.objects.create_user(
+            username='security_event_owner',
+            password='Qx!7mP#vL9sR2@kT',
+            full_name='Security Event Owner',
+            shop=self.shop,
+            role='OWNER',
+        )
+        csrf_response = self.client.get('/api/v1/auth/csrf/')
+        self.client.defaults['HTTP_X_CSRFTOKEN'] = csrf_response.data['data']['csrfToken']
+
+    def test_login_event_is_recorded_without_credentials(self):
+        response = self.client.post(
+            '/api/v1/auth/login/',
+            {'username': self.user.username, 'password': 'Qx!7mP#vL9sR2@kT', 'device_id': 'audit-login-device'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        event = AuditLog.objects.get(
+            entity_type='accounts.SecurityEvent',
+            changes__event='login_success',
+        )
+        self.assertEqual(event.actor, self.user)
+        self.assertNotIn('password', event.changes)
+        self.assertNotIn('access', event.changes)
+        self.assertNotIn('refresh', event.changes)
+
+    def test_replacing_same_device_session_is_audited(self):
+        from apps.accounts.services import issue_device_tokens
+        issue_device_tokens(self.user, 'same-device', 'Browser')
+        issue_device_tokens(self.user, 'same-device', 'Browser')
+        event = AuditLog.objects.get(
+            entity_type='accounts.SecurityEvent',
+            changes__event='session_replaced',
+        )
+        self.assertEqual(event.actor, self.user)
+        self.assertEqual(event.changes['details']['replaced_session_count'], 1)
