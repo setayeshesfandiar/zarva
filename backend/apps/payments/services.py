@@ -9,6 +9,7 @@ from django.utils import timezone
 from apps.shops.models import Shop
 from apps.parties.models import Party
 from apps.invoices.models import Invoice
+from apps.closing.models import DailyClosing
 
 from .models import Payment, PartyLedgerEntry
 
