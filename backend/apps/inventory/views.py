@@ -552,6 +552,15 @@ class InventoryAdjustmentView(APIView):
                 status_code=status.HTTP_403_FORBIDDEN
             )
         
+        # Use the same lock order as day closing and invoice finalization.
+        shop = Shop.objects.select_for_update().filter(pk=shop_id).first()
+        if shop is None:
+            return error_response(
+                'SHOP_REQUIRED',
+                'فروشگاه معتبر نیست.',
+                status_code=status.HTTP_403_FORBIDDEN
+            )
+
         if DailyClosing.is_date_closed(shop_id, timezone.localdate()):
             return error_response(
                 'DAY_CLOSED',
