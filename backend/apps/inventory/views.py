@@ -25,6 +25,7 @@ from .serializers import (
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from apps.closing.models import DailyClosing
+from apps.shops.models import Shop
 
 
 def success_response(data, status_code=status.HTTP_200_OK):
