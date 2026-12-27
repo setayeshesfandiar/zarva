@@ -70,6 +70,21 @@ def device_tokens_response(user, device_id, device_name):
     )
 
 
+def set_csrf_cookie(request, response):
+    token = get_token(request)
+    response.set_cookie(
+        settings.CSRF_COOKIE_NAME,
+        token,
+        max_age=settings.CSRF_COOKIE_AGE,
+        httponly=False,
+        secure=settings.CSRF_COOKIE_SECURE,
+        samesite=settings.CSRF_COOKIE_SAMESITE,
+        path=settings.CSRF_COOKIE_PATH,
+        domain=settings.CSRF_COOKIE_DOMAIN,
+    )
+    return token
+
+
 def set_auth_cookies(request, response, tokens):
     response.set_cookie(
         settings.AUTH_ACCESS_COOKIE,
@@ -124,6 +139,17 @@ def clear_auth_cookies(response):
         samesite=settings.AUTH_COOKIE_SAMESITE,
     )
     return response
+
+
+class CsrfTokenView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        response = success_response({'csrfToken': ''})
+        response.data['data']['csrfToken'] = set_csrf_cookie(
+            request, response
+        )
+        return response
 
 
 class RegisterView(APIView):
