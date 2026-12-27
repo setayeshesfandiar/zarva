@@ -17,25 +17,35 @@ export class ApiException extends Error {
   }
 }
 
-// اگر چند درخواست هم‌زمان ۴۰۱ بگیرند، فقط یک بار refresh می‌زنیم
+function getCookie(name: string): string | null {
+  const prefix = name + "=";
+  const item = document.cookie
+    .split("; ")
+    .find((cookie) => cookie.startsWith(prefix));
+  return item ? decodeURIComponent(item.slice(prefix.length)) : null;
+}
+
+function csrfHeaders(headers: Headers, method: string) {
+  if (!["GET", "HEAD", "OPTIONS", "TRACE"].includes(method.toUpperCase())) {
+    const csrf = getCookie("csrftoken");
+    if (csrf) headers.set("X-CSRFToken", csrf);
+  }
+}
+
+// If concurrent requests expire together, refresh only once.
 let refreshing: Promise<boolean> | null = null;
 
 async function doRefresh(): Promise<boolean> {
-  const refresh = localStorage.getItem("refresh");
-  if (!refresh) return false;
   try {
+    const headers = new Headers({ "Content-Type": "application/json" });
+    csrfHeaders(headers, "POST");
     const res = await fetch(BASE_URL + "/auth/refresh/", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh }),
+      headers,
+      body: JSON.stringify({}),
+      credentials: "include",
     });
-    if (!res.ok) return false;
-    const body = await res.json();
-    localStorage.setItem("access", body.data.access);
-    if (body.data.refresh) {
-      localStorage.setItem("refresh", body.data.refresh);
-    }
-    return true;
+    return res.ok;
   } catch {
     return false;
   }
@@ -51,6 +61,7 @@ function refreshOnce(): Promise<boolean> {
 }
 
 function clearSession() {
+  // Remove legacy bearer tokens from older app versions.
   localStorage.removeItem("access");
   localStorage.removeItem("refresh");
   localStorage.removeItem("user");
@@ -62,19 +73,20 @@ export async function api<T>(
   options: RequestInit = {},
   retried = false
 ): Promise<T> {
-  const token = localStorage.getItem("access");
-
   const headers = new Headers(options.headers);
   if (!headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  if (token) {
-    headers.set("Authorization", "Bearer " + token);
-  }
+  const method = options.method ?? "GET";
+  csrfHeaders(headers, method);
 
   let res: Response;
   try {
-    res = await fetch(BASE_URL + path, { ...options, headers });
+    res = await fetch(BASE_URL + path, {
+      ...options,
+      headers,
+      credentials: "include",
+    });
   } catch {
     throw new ApiException(0, {
       code: "NETWORK_ERROR",
@@ -83,7 +95,6 @@ export async function api<T>(
     });
   }
 
-  // توکن منقضی شده: یک بار تازه می‌کنیم و همان درخواست را تکرار می‌کنیم
   const skipRefresh =
     path === "/auth/login/" ||
     path === "/auth/register/" ||
