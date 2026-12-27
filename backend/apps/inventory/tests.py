@@ -844,7 +844,12 @@ class InventoryMovementWriteProtectionTests(TestCase):
 
     def test_queryset_update_is_blocked(self):
         movement = InventoryMovement.objects.create(
-            **self.build_movement().__dict__
+            shop=self.shop,
+            product=self.product,
+            movement_type='ADJUSTMENT',
+            quantity_change=1,
+            weight_change_grams=Decimal('1.000'),
+            created_by=self.user,
         )
         with self.assertRaises(ValidationError):
             InventoryMovement.objects.filter(pk=movement.pk).update(
