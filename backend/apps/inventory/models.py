@@ -3,6 +3,7 @@ import uuid
 from django.conf import settings
 from django.db import models
 from django.core.validators import MinValueValidator, MaxValueValidator
+from django.core.exceptions import ValidationError
 
 
 class InventoryItem(models.Model):
@@ -184,6 +185,28 @@ class InventoryMovement(models.Model):
             models.Index(fields=['shop', 'movement_type']),
             models.Index(fields=['product', 'created_at']),
         ]
+
+    def save(self, *args, **kwargs):
+        product_shop_id = InventoryItem.objects.filter(
+            pk=self.product_id
+        ).values_list('shop_id', flat=True).first()
+        if product_shop_id != self.shop_id:
+            raise ValidationError({
+                'product': 'محصول و گردش موجودی باید متعلق به یک فروشگاه باشند.'
+            })
+
+        if self.party_id:
+            from apps.parties.models import Party
+
+            party_shop_id = Party.objects.filter(
+                pk=self.party_id
+            ).values_list('shop_id', flat=True).first()
+            if party_shop_id != self.shop_id:
+                raise ValidationError({
+                    'party': 'شخص و گردش موجودی باید متعلق به یک فروشگاه باشند.'
+                })
+
+        return super().save(*args, **kwargs)
 
     def __str__(self):
         return f'{self.product.name} - {self.movement_type}'
