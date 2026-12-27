@@ -234,6 +234,10 @@ class RefreshView(APIView):
     throttle_scope = 'refresh'
 
     def post(self, request):
+        if request.COOKIES.get(settings.AUTH_REFRESH_COOKIE):
+            from .authentication import enforce_csrf
+            enforce_csrf(request)
+
         payload = request.data.copy()
         payload.setdefault('refresh', request.COOKIES.get(settings.AUTH_REFRESH_COOKIE, ''))
         serializer = RefreshTokenSerializer(data=payload)
