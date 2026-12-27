@@ -239,6 +239,13 @@ def reverse_payment(*, payment_id, user, reason):
     if not reason:
         raise ValidationError("علت برگشت پرداخت الزامی است.")
 
+    # Keep financial reversals serialized with day closing as well.
+    shop = Shop.objects.select_for_update().filter(pk=shop_id).first()
+    if not shop:
+        raise ValidationError("فروشگاه معتبر نیست.")
+    if DailyClosing.is_date_closed(shop_id, timezone.localdate()):
+        raise ValidationError("برای برگشت پرداخت ابتدا باید روز بسته‌شده را بازگشایی کنید.")
+
     # قفل پرداخت برای جلوگیری از برگشت هم‌زمان
     payment = (
         Payment.objects
