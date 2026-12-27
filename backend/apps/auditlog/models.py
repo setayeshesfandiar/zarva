@@ -28,9 +28,9 @@ class AuditLog(models.Model):
     class Meta:
         ordering = ['-created_at', '-id']
         indexes = [
-            models.Index(fields=['shop', 'created_at']),
-            models.Index(fields=['shop', 'entity_type', 'entity_id']),
-            models.Index(fields=['shop', 'action']),
+            models.Index(fields=['shop', 'created_at'], name='auditlog_shop_created_idx'),
+            models.Index(fields=['shop', 'entity_type', 'entity_id'], name='auditlog_shop_entity_idx'),
+            models.Index(fields=['shop', 'action'], name='auditlog_shop_action_idx'),
         ]
 
     def __str__(self):
