@@ -1,37 +1,63 @@
-
 from uuid import UUID
 
-from rest_framework.exceptions import AuthenticationFailed
+from django.conf import settings
+from django.middleware.csrf import CsrfViewMiddleware
+from rest_framework.exceptions import AuthenticationFailed, PermissionDenied
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
-from .models import TrustedDevice
+
+class _CSRFCheck(CsrfViewMiddleware):
+    def _reject(self, request, reason):
+        return reason
+
+
+def enforce_csrf(request):
+    check = _CSRFCheck(lambda req: None)
+    check.process_request(request)
+    reason = check.process_view(request, lambda req: None, (), {})
+    if reason:
+        raise PermissionDenied(f"CSRF validation failed: {reason}")
 
 
 class DeviceJWTAuthentication(JWTAuthentication):
+    """
+    Accept JWTs from HttpOnly cookies (preferred) or Authorization headers
+    (temporary compatibility for non-browser clients). Cookie-authenticated
+    unsafe requests must pass Django's CSRF validation.
+    """
+
     def authenticate(self, request):
-        result = super().authenticate(request)
+        raw_cookie_token = request.COOKIES.get(settings.AUTH_ACCESS_COOKIE)
+        if raw_cookie_token:
+            enforce_csrf(request)
+            validated_token = self.get_validated_token(raw_cookie_token)
+            user = self.get_user(validated_token)
+            result = (user, validated_token)
+        else:
+            result = super().authenticate(request)
 
         if result is None:
             return None
 
         user, token = result
-
-        session_id = token.get('sid')
-        token_version = token.get('ver')
+        session_id = token.get("sid")
+        token_version = token.get("ver")
 
         if not session_id or token_version is None:
-            raise AuthenticationFailed('نشست معتبر نیست.')
+            raise AuthenticationFailed("نشست معتبر نیست.")
 
         try:
             session_id = UUID(str(session_id))
             token_version = int(token_version)
         except (ValueError, TypeError):
-            raise AuthenticationFailed('اطلاعات نشست معتبر نیست.')
+            raise AuthenticationFailed("اطلاعات نشست معتبر نیست.")
 
         if token_version != user.token_version:
             raise AuthenticationFailed(
-                'رمز عبور تغییر کرده است. دوباره وارد شوید.'
+                "رمز عبور تغییر کرده است. دوباره وارد شوید."
             )
+
+        from .models import TrustedDevice
 
         device_exists = TrustedDevice.objects.filter(
             user=user,
@@ -41,7 +67,7 @@ class DeviceJWTAuthentication(JWTAuthentication):
 
         if not device_exists:
             raise AuthenticationFailed(
-                'این دستگاه از حساب خارج شده است.'
+                "این دستگاه از حساب خارج شده است."
             )
 
         return user, token
