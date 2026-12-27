@@ -25,9 +25,33 @@ function getCookie(name: string): string | null {
   return item ? decodeURIComponent(item.slice(prefix.length)) : null;
 }
 
-function csrfHeaders(headers: Headers, method: string) {
+let csrfTokenCache: string | null = null;
+
+async function getCsrfToken(): Promise<string | null> {
+  const cookieToken = getCookie("csrftoken");
+  if (cookieToken) {
+    csrfTokenCache = cookieToken;
+    return cookieToken;
+  }
+  if (csrfTokenCache) return csrfTokenCache;
+
+  try {
+    const res = await fetch(BASE_URL + "/auth/csrf/", {
+      method: "GET",
+      credentials: "include",
+    });
+    if (!res.ok) return null;
+    const body = await res.json();
+    csrfTokenCache = body?.data?.csrfToken ?? null;
+    return csrfTokenCache;
+  } catch {
+    return null;
+  }
+}
+
+async function addCsrfHeader(headers: Headers, method: string) {
   if (!["GET", "HEAD", "OPTIONS", "TRACE"].includes(method.toUpperCase())) {
-    const csrf = getCookie("csrftoken");
+    const csrf = await getCsrfToken();
     if (csrf) headers.set("X-CSRFToken", csrf);
   }
 }
@@ -38,7 +62,7 @@ let refreshing: Promise<boolean> | null = null;
 async function doRefresh(): Promise<boolean> {
   try {
     const headers = new Headers({ "Content-Type": "application/json" });
-    csrfHeaders(headers, "POST");
+    await addCsrfHeader(headers, "POST");
     const res = await fetch(BASE_URL + "/auth/refresh/", {
       method: "POST",
       headers,
@@ -78,7 +102,7 @@ export async function api<T>(
     headers.set("Content-Type", "application/json");
   }
   const method = options.method ?? "GET";
-  csrfHeaders(headers, method);
+  await addCsrfHeader(headers, method);
 
   let res: Response;
   try {
@@ -98,7 +122,8 @@ export async function api<T>(
   const skipRefresh =
     path === "/auth/login/" ||
     path === "/auth/register/" ||
-    path === "/auth/refresh/";
+    path === "/auth/refresh/" ||
+    path === "/auth/csrf/";
   if (res.status === 401 && !retried && !skipRefresh) {
     const ok = await refreshOnce();
     if (ok) return api<T>(path, options, true);
