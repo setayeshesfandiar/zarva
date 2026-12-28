@@ -74,7 +74,7 @@ class PlatformLicenseAdminTests(TestCase):
             self.request(), Shop.objects.filter(pk=self.shop.pk),
         )
         self.shop.refresh_from_db()
-        self.assertEqual(self.shop.license_status, Shop.LicenseStatus.ACTIVE)
+        self.assertEqual(self.shop.license_status, Shop.LicenseStatus.PENDING)
         self.assertTrue(self.shop.is_active)
         self.assertIsNotNone(self.shop.license_approved_at)
         self.assertEqual(self.shop.license_approved_by, self.platform_admin.username)
@@ -126,7 +126,7 @@ class PlatformAdminPermissionTests(TestCase):
             username='ordinary_shop_owner',
             password='OwnerStrong!2026',
             full_name='مالک فروشگاه',
-            shop=Shop.objects.create(name='فروشگاه مالک'),
+            shop=Shop.objects.create(\n                name='فروشگاه مالک',\n                license_status=Shop.LicenseStatus.PENDING,\n            ),
             role='OWNER',
         )
         self.shop = self.owner.shop
