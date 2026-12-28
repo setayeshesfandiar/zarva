@@ -32,7 +32,8 @@ const BUILT = [
   "/payments",
   "/reports",
   "/daily-closing",
-  "/settings",\n  "/staff",
+  "/settings",
+  "/staff",
 ];
 
 export default function App() {
