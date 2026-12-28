@@ -1,4 +1,5 @@
-from django.contrib import admin\nfrom django.http import HttpResponse
+from django.contrib import admin
+from django.http import HttpResponse
 from django.test import RequestFactory, TestCase
 from rest_framework.test import APIClient
 
@@ -7,7 +8,8 @@ from apps.accounts.services import issue_device_tokens
 from apps.auditlog.middleware import AuditContextMiddleware
 from apps.shops.models import Shop
 from .context import set_audit_context, reset_audit_context
-from .models import AuditLog\nfrom .admin import AuditLogAdmin
+from .models import AuditLog
+from .admin import AuditLogAdmin
 from apps.parties.models import Party
 
 
