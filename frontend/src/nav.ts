@@ -9,5 +9,5 @@ export const NAV = [
   { to: "/payments", label: "پرداخت‌ها" },
   { to: "/reports", label: "گزارش‌ها" },
   { to: "/daily-closing", label: "بستن روز" },
-  { to: "/settings", label: "تنظیمات" },
+  { to: "/settings", label: "تنظیمات" },\n  { to: "/staff", label: "مدیریت کارکنان" },
 ];
