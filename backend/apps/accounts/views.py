@@ -161,7 +161,6 @@ class RegisterView(APIView):
                 status.HTTP_400_BAD_REQUEST,
                 serializer.errors,
             )
-        data = serializer.validated_data.copy()
         try:
             user = serializer.save()
 
@@ -181,18 +180,15 @@ class RegisterView(APIView):
                 )
             raise
 
-         
+        record_security_event(user, 'registration_submitted')
 
-        result = device_tokens_response(
-            user,
-            data.get('device_id') or default_device_id(),
-            data.get('device_name') or 'دستگاه فعلی',
-        )
-
-        record_security_event(user, 'registration_completed', session_id=RefreshToken(result['refresh']).get('sid'))
-
-        return auth_success_response(
-            request, user, result, status.HTTP_201_CREATED
+        return success_response(
+            {
+                'message': 'درخواست ثبت‌نام ثبت شد و پس از بررسی مدیر زروا اطلاع‌رسانی می‌شود.',
+                'status': user.shop.license_status,
+                'username': user.username,
+            },
+            status.HTTP_202_ACCEPTED,
         )
 
 
@@ -240,6 +236,14 @@ class LoginView(APIView):
                 'SHOP_REQUIRED',
                 'کاربر به فروشگاه فعال متصل نیست.',
                 status.HTTP_403_FORBIDDEN,
+            )
+
+        if user.shop.license_status != user.shop.LicenseStatus.ACTIVE:
+            return error_response(
+                'LICENSE_NOT_ACTIVE',
+                'مجوز این فروشگاه هنوز توسط مدیر زروا فعال نشده است.',
+                status.HTTP_403_FORBIDDEN,
+                {'license_status': user.shop.license_status},
             )
 
         result = device_tokens_response(
@@ -305,8 +309,12 @@ class RefreshView(APIView):
                 if old_refresh['jti'] != device.refresh_jti:
                     raise TokenError('Refresh token already rotated')
 
-                if not user.shop_id or not user.shop.is_active:
-                    raise TokenError('Inactive shop')
+                if (
+                    not user.shop_id
+                    or not user.shop.is_active
+                    or user.shop.license_status != user.shop.LicenseStatus.ACTIVE
+                ):
+                    raise TokenError('Inactive shop license')
 
                 # توکن قبلی دیگر قابل استفاده نخواهد بود.
                 old_refresh.blacklist()
