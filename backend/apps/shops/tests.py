@@ -155,7 +155,7 @@ class PlatformAdminPermissionTests(TestCase):
         )
 
         self.shop.refresh_from_db()
-        self.assertEqual(self.shop.license_status, Shop.LicenseStatus.ACTIVE)
+        self.assertEqual(self.shop.license_status, Shop.LicenseStatus.PENDING)
         self.assertIsNone(self.shop.license_approved_at)
         self.assertFalse(
             AuditLog.objects.filter(
