@@ -62,6 +62,7 @@ class PlatformLicenseAdminTests(TestCase):
             license_status=Shop.LicenseStatus.PENDING,
         )
         self.model_admin = ShopAdmin(Shop, admin.site)
+        self.model_admin.message_user = lambda *args, **kwargs: None
 
     def request(self):
         request = self.factory.post('/admin/shops/shop/')
