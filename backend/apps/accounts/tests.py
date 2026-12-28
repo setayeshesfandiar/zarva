@@ -37,7 +37,7 @@ class RegisterAPITests(APITestCase):
             format='json'
         )
 
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
 
         user = User.objects.get(username='register_test_owner')
 
@@ -48,6 +48,10 @@ class RegisterAPITests(APITestCase):
         self.assertEqual(user.shop.name, 'Test Gold Shop')
         self.assertEqual(user.shop.owner_name, 'Test Owner')
         self.assertTrue(user.shop.is_active)
+        self.assertEqual(
+            user.shop.license_status,
+            Shop.LicenseStatus.PENDING,
+        )
 
         self.assertTrue(
             user.check_password('Qx!7mP#vL9sR2@kT')
@@ -60,20 +64,14 @@ class RegisterAPITests(APITestCase):
 
         self.assertNotIn('access', response.data['data'])
         self.assertNotIn('refresh', response.data['data'])
-        self.assertTrue(response.cookies['zarva_access']['httponly'])
-        self.assertTrue(response.cookies['zarva_refresh']['httponly'])
-        self.assertFalse(response.cookies['csrftoken']['httponly'])
-
-        self.assertEqual(
-            TrustedDevice.objects.filter(
-                user=user,
-                is_active=True
-            ).count(),
-            1
+        self.assertNotIn('zarva_access', response.cookies)
+        self.assertNotIn('zarva_refresh', response.cookies)
+        self.assertFalse(
+            TrustedDevice.objects.filter(user=user, is_active=True).exists()
         )
         event = AuditLog.objects.get(
             entity_type='accounts.SecurityEvent',
-            changes__event='registration_completed',
+            changes__event='registration_submitted',
         )
         self.assertEqual(event.actor, user)
         self.assertNotIn('access', event.changes)
@@ -94,7 +92,7 @@ class RegisterAPITests(APITestCase):
             format='json'
         )
 
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
         user = User.objects.get(username='register_test_owner')
         self.assertEqual(user.role, 'OWNER')
         self.assertNotEqual(user.shop_id, other_shop.pk)
@@ -159,8 +157,31 @@ class RegisterAPITests(APITestCase):
 
         self.assertEqual(
             register_response.status_code,
-            status.HTTP_201_CREATED
+            status.HTTP_202_ACCEPTED
         )
+
+        pending_login = self.client.post(
+            '/api/v1/auth/login/',
+            {
+                'username': 'register_test_owner',
+                'password': 'Qx!7mP#vL9sR2@kT',
+                'device_id': 'login-test-device',
+                'device_name': 'Test Browser',
+            },
+            format='json'
+        )
+        self.assertEqual(
+            pending_login.status_code,
+            status.HTTP_403_FORBIDDEN
+        )
+        self.assertEqual(
+            pending_login.data['error']['code'],
+            'LICENSE_NOT_ACTIVE',
+        )
+
+        user = User.objects.get(username='register_test_owner')
+        user.shop.license_status = Shop.LicenseStatus.ACTIVE
+        user.shop.save(update_fields=['license_status'])
 
         login_response = self.client.post(
             '/api/v1/auth/login/',
@@ -268,6 +289,25 @@ class DeviceManagementAPITests(APITestCase):
         self.shop.is_active = False
         self.shop.save(update_fields=['is_active'])
         response = self.client.get(self.me_url)
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_access_token_is_rejected_when_shop_license_is_suspended(self):
+        tokens = self.login_device('license-device', 'Chrome')
+        self.authenticate_access(tokens['access'])
+
+        self.shop.license_status = Shop.LicenseStatus.SUSPENDED
+        self.shop.save(update_fields=['license_status'])
+
+        response = self.client.get(self.me_url)
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_refresh_token_is_rejected_when_shop_license_is_suspended(self):
+        tokens = self.login_device('license-refresh-device', 'Chrome')
+        self.shop.license_status = Shop.LicenseStatus.SUSPENDED
+        self.shop.save(update_fields=['license_status'])
+
+        self.client.cookies['zarva_refresh'] = tokens['refresh']
+        response = self.client.post(self.refresh_url, {}, format='json')
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
     def test_device_list_returns_all_active_devices(self):
