@@ -111,3 +111,53 @@ class RegisterSerializer(serializers.Serializer):
         )
 
         return user
+
+
+class StaffCreateSerializer(serializers.Serializer):
+    username = serializers.CharField(max_length=150)
+    password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+    )
+    password_confirm = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+    )
+    full_name = serializers.CharField(max_length=150)
+
+    def validate_username(self, value):
+        if User.objects.filter(username=value).exists():
+            raise serializers.ValidationError(
+                'این نام کاربری قبلاً ثبت شده است.'
+            )
+        return value
+
+    def validate(self, attrs):
+        if attrs['password'] != attrs['password_confirm']:
+            raise serializers.ValidationError({
+                'password_confirm': 'تکرار رمز عبور مطابقت ندارد.'
+            })
+
+        candidate_user = User(
+            username=attrs['username'],
+            full_name=attrs['full_name'],
+        )
+        try:
+            validate_password(attrs['password'], user=candidate_user)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({
+                'password': list(exc.messages)
+            })
+        return attrs
+
+    @transaction.atomic
+    def create(self, validated_data):
+        validated_data.pop('password_confirm')
+        password = validated_data.pop('password')
+        return User.objects.create_user(
+            username=validated_data['username'],
+            password=password,
+            full_name=validated_data['full_name'],
+            shop=self.context['shop'],
+            role='STAFF',
+        )
