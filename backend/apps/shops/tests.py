@@ -117,3 +117,46 @@ class PlatformLicenseAdminTests(TestCase):
             changes__event='license_rejected',
             actor=self.platform_admin,
         ).exists())
+
+
+class PlatformAdminPermissionTests(TestCase):
+    def setUp(self):
+        self.factory = RequestFactory()
+        self.owner = User.objects.create_user(
+            username='ordinary_shop_owner',
+            password='OwnerStrong!2026',
+            full_name='مالک فروشگاه',
+            shop=Shop.objects.create(name='فروشگاه مالک'),
+            role='OWNER',
+        )
+        self.shop = self.owner.shop
+        self.model_admin = ShopAdmin(Shop, admin.site)
+        self.model_admin.message_user = lambda *args, **kwargs: None
+
+    def test_shop_admin_is_hidden_from_non_superusers(self):
+        request = self.factory.get('/admin/shops/shop/')
+        request.user = self.owner
+
+        self.assertFalse(self.model_admin.has_module_permission(request))
+        self.assertFalse(self.model_admin.has_view_permission(request))
+        self.assertFalse(self.model_admin.has_add_permission(request))
+        self.assertFalse(self.model_admin.has_change_permission(request))
+        self.assertFalse(self.model_admin.has_delete_permission(request))
+
+    def test_non_superuser_cannot_approve_license_through_admin_action(self):
+        request = self.factory.post('/admin/shops/shop/')
+        request.user = self.owner
+
+        self.model_admin.approve_permanent_license(
+            request, Shop.objects.filter(pk=self.shop.pk),
+        )
+
+        self.shop.refresh_from_db()
+        self.assertEqual(self.shop.license_status, Shop.LicenseStatus.ACTIVE)
+        self.assertIsNone(self.shop.license_approved_at)
+        self.assertFalse(
+            AuditLog.objects.filter(
+                entity_type='shops.License',
+                entity_id=str(self.shop.pk),
+            ).exists()
+        )
