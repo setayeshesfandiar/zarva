@@ -11,7 +11,9 @@ from .views import (
     DeviceListView,
     DeviceRevokeView,
     LogoutAllDevicesView,
-    ChangePasswordView,\n    StaffListCreateView,\n    StaffDetailView,
+    ChangePasswordView,
+    StaffListCreateView,
+    StaffDetailView,
 )
 
 
