@@ -15,7 +15,8 @@ import AccountPage from "./pages/AccountPage";
 import PaymentsPage from "./pages/PaymentsPage";
 import ReportsPage from "./pages/ReportsPage";
 import DailyClosingPage from "./pages/DailyClosingPage";
-import SettingsPage from "./pages/SettingsPage";\nimport StaffPage from "./pages/StaffPage";
+import SettingsPage from "./pages/SettingsPage";
+import StaffPage from "./pages/StaffPage";
 import PlaceholderPage from "./pages/PlaceholderPage";
 import AppLayout from "./components/AppLayout";
 import { NAV } from "./nav";
@@ -55,7 +56,8 @@ export default function App() {
         <Route path="/payments" element={<PaymentsPage />} />
         <Route path="/reports" element={<ReportsPage />} />
         <Route path="/daily-closing" element={<DailyClosingPage />} />
-        <Route path="/settings" element={<SettingsPage />} />\n        <Route path="/staff" element={<StaffPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/staff" element={<StaffPage />} />
         {NAV.filter((n) => !BUILT.includes(n.to)).map((n) => (
           <Route
             key={n.to}
