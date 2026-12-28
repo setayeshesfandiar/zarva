@@ -574,3 +574,139 @@ class SecurityEventAuditTests(APITestCase):
         )
         self.assertEqual(event.actor, self.user)
         self.assertEqual(event.changes['details']['replaced_session_count'], 1)
+
+
+class StaffManagementAPITests(APITestCase):
+    url = '/api/v1/auth/staff/'
+    password = 'Qx!7mP#vL9sR2@kT'
+
+    def setUp(self):
+        self.shop = Shop.objects.create(
+            name='Owner Shop',
+            license_status=Shop.LicenseStatus.ACTIVE,
+        )
+        self.owner = User.objects.create_user(
+            username='staff_owner',
+            password=self.password,
+            full_name='Shop Owner',
+            shop=self.shop,
+            role='OWNER',
+        )
+        self.client.force_authenticate(self.owner)
+
+    def valid_payload(self):
+        return {
+            'username': 'new_staff_member',
+            'password': 'StaffStrong!Password2026',
+            'password_confirm': 'StaffStrong!Password2026',
+            'full_name': 'New Staff',
+        }
+
+    def test_owner_can_create_staff_in_own_shop(self):
+        response = self.client.post(
+            self.url,
+            self.valid_payload(),
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        staff = User.objects.get(username='new_staff_member')
+        self.assertEqual(staff.role, 'STAFF')
+        self.assertEqual(staff.shop_id, self.shop.id)
+        self.assertTrue(staff.is_active)
+        self.assertTrue(staff.check_password('StaffStrong!Password2026'))
+
+    def test_owner_can_list_only_own_staff(self):
+        own_staff = User.objects.create_user(
+            username='own_staff',
+            password=self.password,
+            full_name='Own Staff',
+            shop=self.shop,
+            role='STAFF',
+        )
+        other_shop = Shop.objects.create(name='Other Shop')
+        User.objects.create_user(
+            username='other_shop_staff',
+            password=self.password,
+            full_name='Other Staff',
+            shop=other_shop,
+            role='STAFF',
+        )
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual([item['id'] for item in response.data['data']], [own_staff.id])
+
+    def test_staff_cannot_create_or_list_staff(self):
+        staff = User.objects.create_user(
+            username='staff_cannot_manage',
+            password=self.password,
+            full_name='Staff User',
+            shop=self.shop,
+            role='STAFF',
+        )
+        self.client.force_authenticate(staff)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        response = self.client.post(self.url, self.valid_payload(), format='json')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(User.objects.filter(username='new_staff_member').exists())
+
+    def test_owner_cannot_manage_staff_from_another_shop(self):
+        other_shop = Shop.objects.create(name='Other Shop')
+        other_staff = User.objects.create_user(
+            username='other_staff_member',
+            password=self.password,
+            full_name='Other Staff',
+            shop=other_shop,
+            role='STAFF',
+        )
+        response = self.client.patch(
+            f'{self.url}{other_staff.id}/',
+            {'is_active': False},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        other_staff.refresh_from_db()
+        self.assertTrue(other_staff.is_active)
+
+    def test_owner_can_deactivate_and_reactivate_staff(self):
+        staff = User.objects.create_user(
+            username='toggle_staff_member',
+            password=self.password,
+            full_name='Toggle Staff',
+            shop=self.shop,
+            role='STAFF',
+        )
+        response = self.client.patch(
+            f'{self.url}{staff.id}/',
+            {'is_active': False},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        staff.refresh_from_db()
+        self.assertFalse(staff.is_active)
+
+        response = self.client.patch(
+            f'{self.url}{staff.id}/',
+            {'is_active': True},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        staff.refresh_from_db()
+        self.assertTrue(staff.is_active)
+
+    def test_staff_creation_rejects_duplicate_global_username(self):
+        User.objects.create_user(
+            username='new_staff_member',
+            password=self.password,
+            full_name='Existing User',
+        )
+        response = self.client.post(
+            self.url,
+            self.valid_payload(),
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            User.objects.filter(username='new_staff_member').count(),
+            1,
+        )
