@@ -323,6 +323,35 @@ class InventoryAPITests(APITestCase):
             product=product, movement_type='ADJUSTMENT'
         ).exists())
 
+    def test_staff_can_create_inventory_adjustment_for_own_shop(self):
+        self.user.role = 'STAFF'
+        self.user.save(update_fields=['role'])
+        product = self.create_product()
+
+        response = self.client.post(
+            self.adjustments_url,
+            {
+                'product_id': product.id,
+                'quantity_change': 1,
+                'weight_change_grams': '1.250',
+                'reason': 'اصلاح موجودی توسط کارمند',
+            },
+            format='json'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        movement = InventoryMovement.objects.get(
+            product=product,
+            movement_type='ADJUSTMENT',
+        )
+        self.assertEqual(movement.shop_id, self.shop.id)
+        self.assertEqual(movement.created_by_id, self.user.id)
+        self.assertEqual(movement.quantity_change, 1)
+        self.assertEqual(
+            movement.weight_change_grams,
+            Decimal('1.250'),
+        )
+
     def test_inventory_adjustment_creates_movement(self):
         product = self.create_product()
 
