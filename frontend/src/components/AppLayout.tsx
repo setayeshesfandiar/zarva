@@ -28,7 +28,7 @@ export default function AppLayout() {
           <span className="text-[11px] tracking-widest text-sand">ZARVA</span>
         </div>
 
-        {NAV.map((item) => (
+        {NAV.filter((item) => item.to !== "/staff" || user.role === "OWNER").map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
