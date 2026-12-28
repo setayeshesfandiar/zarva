@@ -160,3 +160,26 @@ class PlatformAdminPermissionTests(TestCase):
                 entity_id=str(self.shop.pk),
             ).exists()
         )
+
+
+class PlatformShopAdminSafetyTests(TestCase):
+    def setUp(self):
+        self.factory = RequestFactory()
+        self.platform_admin = User.objects.create_user(
+            username='platform_shop_admin',
+            password='PlatformStrong!2026',
+            full_name='Platform Admin',
+            is_staff=True,
+            is_superuser=True,
+        )
+        self.model_admin = ShopAdmin(Shop, admin.site)
+
+    def test_platform_admin_can_review_but_cannot_create_or_delete_shops(self):
+        request = self.factory.get('/admin/shops/shop/')
+        request.user = self.platform_admin
+
+        self.assertTrue(self.model_admin.has_module_permission(request))
+        self.assertTrue(self.model_admin.has_view_permission(request))
+        self.assertTrue(self.model_admin.has_change_permission(request))
+        self.assertFalse(self.model_admin.has_add_permission(request))
+        self.assertFalse(self.model_admin.has_delete_permission(request))
