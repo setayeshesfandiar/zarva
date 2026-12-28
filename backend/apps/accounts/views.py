@@ -515,3 +515,148 @@ class ChangePasswordView(APIView):
             'message': 'رمز عبور تغییر کرد. برای ادامه دوباره وارد شوید.'
         })
         return clear_auth_cookies(response)
+
+
+class StaffListCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def _owner_shop(self, request):
+        if request.user.role != 'OWNER' or not request.user.shop_id:
+            return None
+        return request.user.shop
+
+    def get(self, request):
+        shop = self._owner_shop(request)
+        if shop is None:
+            return error_response(
+                'OWNER_REQUIRED',
+                'فقط صاحب فروشگاه می‌تواند کارکنان را مدیریت کند.',
+                status.HTTP_403_FORBIDDEN,
+            )
+
+        staff = User.objects.filter(
+            shop=shop,
+            role='STAFF',
+        ).order_by('id')
+        return success_response([
+            {
+                'id': user.id,
+                'username': user.username,
+                'full_name': user.full_name,
+                'is_active': user.is_active,
+                'date_joined': user.date_joined,
+            }
+            for user in staff
+        ])
+
+    def post(self, request):
+        shop = self._owner_shop(request)
+        if shop is None:
+            return error_response(
+                'OWNER_REQUIRED',
+                'فقط صاحب فروشگاه می‌تواند حساب کارمند ایجاد کند.',
+                status.HTTP_403_FORBIDDEN,
+            )
+
+        if shop.license_status != shop.LicenseStatus.ACTIVE or not shop.is_active:
+            return error_response(
+                'LICENSE_NOT_ACTIVE',
+                'برای مدیریت کارکنان، مجوز فروشگاه باید فعال باشد.',
+                status.HTTP_403_FORBIDDEN,
+            )
+
+        serializer = StaffCreateSerializer(
+            data=request.data,
+            context={'shop': shop},
+        )
+        if not serializer.is_valid():
+            return error_response(
+                'INVALID_INPUT',
+                'اطلاعات حساب کارمند معتبر نیست.',
+                status.HTTP_400_BAD_REQUEST,
+                serializer.errors,
+            )
+
+        try:
+            staff_user = serializer.save()
+        except IntegrityError:
+            return error_response(
+                'INVALID_INPUT',
+                'این نام کاربری قبلاً ثبت شده است.',
+                status.HTTP_400_BAD_REQUEST,
+                {'username': ['این نام کاربری قبلاً ثبت شده است.']},
+            )
+
+        record_security_event(
+            request.user,
+            'staff_account_created',
+            details={'staff_user_id': staff_user.id},
+        )
+        return success_response(
+            {
+                'id': staff_user.id,
+                'username': staff_user.username,
+                'full_name': staff_user.full_name,
+                'role': staff_user.role,
+                'is_active': staff_user.is_active,
+            },
+            status.HTTP_201_CREATED,
+        )
+
+
+class StaffDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, staff_pk):
+        if request.user.role != 'OWNER' or not request.user.shop_id:
+            return error_response(
+                'OWNER_REQUIRED',
+                'فقط صاحب فروشگاه می‌تواند حساب کارکنان را مدیریت کند.',
+                status.HTTP_403_FORBIDDEN,
+            )
+
+        staff_user = User.objects.filter(
+            pk=staff_pk,
+            shop_id=request.user.shop_id,
+            role='STAFF',
+        ).first()
+        if staff_user is None:
+            return error_response(
+                'STAFF_NOT_FOUND',
+                'کارمند موردنظر در فروشگاه شما پیدا نشد.',
+                status.HTTP_404_NOT_FOUND,
+            )
+
+        is_active = request.data.get('is_active')
+        if not isinstance(is_active, bool):
+            return error_response(
+                'INVALID_INPUT',
+                'وضعیت فعال بودن باید مشخص شود.',
+                status.HTTP_400_BAD_REQUEST,
+                {'is_active': ['مقدار باید true یا false باشد.']},
+            )
+
+        if staff_user.is_active != is_active:
+            staff_user.is_active = is_active
+            staff_user.save(update_fields=['is_active'])
+            if not is_active:
+                TrustedDevice.objects.filter(
+                    user=staff_user,
+                    is_active=True,
+                ).update(
+                    is_active=False,
+                    revoked_at=timezone.now(),
+                )
+            record_security_event(
+                request.user,
+                'staff_account_activated' if is_active else 'staff_account_deactivated',
+                details={'staff_user_id': staff_user.id},
+            )
+
+        return success_response({
+            'id': staff_user.id,
+            'username': staff_user.username,
+            'full_name': staff_user.full_name,
+            'role': staff_user.role,
+            'is_active': staff_user.is_active,
+        })
