@@ -38,3 +38,81 @@ class ShopDetailAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.shop.refresh_from_db()
         self.assertEqual(self.shop.name, 'زروا جدید')
+
+
+from django.contrib import admin
+from django.test import RequestFactory, TestCase
+from apps.auditlog.models import AuditLog
+from .admin import ShopAdmin
+
+
+class PlatformLicenseAdminTests(TestCase):
+    def setUp(self):
+        self.factory = RequestFactory()
+        self.platform_admin = User.objects.create_user(
+            username='zarva_platform_admin',
+            password='PlatformAdmin!2026',
+            full_name='مدیر اصلی زروا',
+        )
+        self.platform_admin.is_staff = True
+        self.platform_admin.is_superuser = True
+        self.platform_admin.save(update_fields=['is_staff', 'is_superuser'])
+        self.shop = Shop.objects.create(
+            name='درخواست مجوز',
+            license_status=Shop.LicenseStatus.PENDING,
+        )
+        self.model_admin = ShopAdmin(Shop, admin.site)
+
+    def request(self):
+        request = self.factory.post('/admin/shops/shop/')
+        request.user = self.platform_admin
+        return request
+
+    def test_platform_admin_approves_permanent_license_and_audits_it(self):
+        self.model_admin.approve_permanent_license(
+            self.request(), Shop.objects.filter(pk=self.shop.pk),
+        )
+        self.shop.refresh_from_db()
+        self.assertEqual(self.shop.license_status, Shop.LicenseStatus.ACTIVE)
+        self.assertTrue(self.shop.is_active)
+        self.assertIsNotNone(self.shop.license_approved_at)
+        self.assertEqual(self.shop.license_approved_by, self.platform_admin.username)
+        event = AuditLog.objects.get(entity_type='shops.License', entity_id=str(self.shop.pk))
+        self.assertEqual(event.actor, self.platform_admin)
+        self.assertEqual(event.changes['event'], 'license_approved')
+        self.assertEqual(event.changes['previous_status'], Shop.LicenseStatus.PENDING)
+
+    def test_platform_admin_can_suspend_then_reactivate_license(self):
+        self.shop.license_status = Shop.LicenseStatus.ACTIVE
+        self.shop.save(update_fields=['license_status'])
+        self.model_admin.suspend_license(
+            self.request(), Shop.objects.filter(pk=self.shop.pk),
+        )
+        self.shop.refresh_from_db()
+        self.assertEqual(self.shop.license_status, Shop.LicenseStatus.SUSPENDED)
+
+        self.model_admin.approve_permanent_license(
+            self.request(), Shop.objects.filter(pk=self.shop.pk),
+        )
+        self.shop.refresh_from_db()
+        self.assertEqual(self.shop.license_status, Shop.LicenseStatus.ACTIVE)
+        self.assertEqual(
+            AuditLog.objects.filter(
+                entity_type='shops.License',
+                entity_id=str(self.shop.pk),
+            ).count(),
+            2,
+        )
+
+    def test_rejecting_license_is_audited(self):
+        self.model_admin.reject_license(
+            self.request(), Shop.objects.filter(pk=self.shop.pk),
+        )
+        self.shop.refresh_from_db()
+        self.assertEqual(self.shop.license_status, Shop.LicenseStatus.REJECTED)
+        self.assertTrue(AuditLog.objects.filter(
+            entity_type='shops.License',
+            entity_id=str(self.shop.pk),
+            changes__event='license_rejected',
+            actor=self.platform_admin,
+        ).exists())
