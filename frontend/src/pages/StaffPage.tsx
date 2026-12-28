@@ -19,7 +19,20 @@ export default function StaffPage() {
     finally { setLoading(false); }
   }, []);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    let cancelled = false;
+    listStaff()
+      .then(data => {
+        if (!cancelled) { setStaff(data); setError(""); }
+      })
+      .catch(e => {
+        if (!cancelled) setError(messageFor(e));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, []);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
