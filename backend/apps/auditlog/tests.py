@@ -1,4 +1,4 @@
-from django.http import HttpResponse
+from django.contrib import admin\nfrom django.http import HttpResponse
 from django.test import RequestFactory, TestCase
 from rest_framework.test import APIClient
 
@@ -7,7 +7,7 @@ from apps.accounts.services import issue_device_tokens
 from apps.auditlog.middleware import AuditContextMiddleware
 from apps.shops.models import Shop
 from .context import set_audit_context, reset_audit_context
-from .models import AuditLog
+from .models import AuditLog\nfrom .admin import AuditLogAdmin
 from apps.parties.models import Party
 
 
@@ -169,3 +169,40 @@ class AuditLogApiTests(TestCase):
         self.client.force_authenticate(self.staff)
         response = self.client.get('/api/v1/audit-logs/')
         self.assertEqual(response.status_code, 403)
+
+
+class PlatformAuditLogAdminPermissionTests(TestCase):
+    def setUp(self):
+        self.factory = RequestFactory()
+        self.owner = User.objects.create_user(
+            username='audit_admin_owner',
+            password='OwnerStrong!2026',
+            full_name='Shop Owner',
+            shop=Shop.objects.create(name='Audit Admin Shop'),
+            role='OWNER',
+        )
+        self.platform_admin = User.objects.create_user(
+            username='audit_platform_admin',
+            password='PlatformStrong!2026',
+            full_name='Platform Admin',
+            is_staff=True,
+            is_superuser=True,
+        )
+        self.model_admin = AuditLogAdmin(AuditLog, admin.site)
+
+    def test_only_superuser_can_view_audit_log_admin(self):
+        request = self.factory.get('/admin/auditlog/auditlog/')
+        request.user = self.owner
+        self.assertFalse(self.model_admin.has_module_permission(request))
+        self.assertFalse(self.model_admin.has_view_permission(request))
+
+        request.user = self.platform_admin
+        self.assertTrue(self.model_admin.has_module_permission(request))
+        self.assertTrue(self.model_admin.has_view_permission(request))
+
+    def test_audit_log_admin_never_allows_add_change_or_delete(self):
+        request = self.factory.get('/admin/auditlog/auditlog/')
+        request.user = self.platform_admin
+        self.assertFalse(self.model_admin.has_add_permission(request))
+        self.assertFalse(self.model_admin.has_change_permission(request))
+        self.assertFalse(self.model_admin.has_delete_permission(request))
