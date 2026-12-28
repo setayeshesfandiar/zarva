@@ -1,4 +1,3 @@
-
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -55,15 +54,6 @@ class RegisterSerializer(serializers.Serializer):
         required=False,
         allow_blank=True,
     )
-    device_id = serializers.CharField(
-        max_length=128,
-        required=False,
-    )
-    device_name = serializers.CharField(
-        max_length=150,
-        required=False,
-        allow_blank=True,
-    )
 
     def validate_username(self, value):
         if User.objects.filter(username=value).exists():
@@ -95,8 +85,6 @@ class RegisterSerializer(serializers.Serializer):
     @transaction.atomic
     def create(self, validated_data):
         validated_data.pop('password_confirm')
-        validated_data.pop('device_id', None)
-        validated_data.pop('device_name', None)
 
         password = validated_data.pop('password')
         username = validated_data.pop('username')
@@ -111,6 +99,7 @@ class RegisterSerializer(serializers.Serializer):
             owner_name=full_name,
             phone=phone,
             address=address,
+            license_status=Shop.LicenseStatus.PENDING,
         )
 
         user = User.objects.create_user(
