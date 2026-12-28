@@ -36,6 +36,8 @@ urlpatterns = [
         LogoutAllDevicesView.as_view(),
         name='logout-all-devices',
     ),
+    path('staff/', StaffListCreateView.as_view(), name='staff-list-create'),
+    path('staff/<int:staff_pk>/', StaffDetailView.as_view(), name='staff-detail'),
     path(
         'change-password/',
         ChangePasswordView.as_view(),
