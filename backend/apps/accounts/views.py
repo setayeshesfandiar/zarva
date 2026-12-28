@@ -25,7 +25,8 @@ from .models import TrustedDevice
 from .serializers import (
     LoginSerializer,
     RegisterSerializer,
-    RefreshTokenSerializer,\n    StaffCreateSerializer,
+    RefreshTokenSerializer,
+    StaffCreateSerializer,
 )
 from .services import issue_device_tokens, record_security_event
 
