@@ -124,3 +124,106 @@ class ClosingAndReportsAPITests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['data']['closed_dates'], [])
+
+    def test_reports_aggregate_totals_are_isolated_by_shop(self):
+        from apps.invoices.models import Invoice
+        from apps.inventory.models import InventoryItem, InventoryMovement
+        from apps.parties.models import Party
+        from apps.payments.models import Payment
+
+        other_shop = Shop.objects.create(name='فروشگاه دوم برای گزارش تجمیعی')
+        other_owner = User.objects.create_user(
+            username='other_aggregate_owner',
+            password='TestPass123!',
+            full_name='مالک دوم',
+            shop=other_shop,
+        )
+        today = timezone.localdate()
+
+        Invoice.objects.create(
+            shop=self.shop,
+            invoice_number='OWN-SALE-001',
+            invoice_type='SALE',
+            invoice_date=today,
+            status='FINALIZED',
+            total_amount='100.00',
+            created_by=self.user,
+        )
+        Invoice.objects.create(
+            shop=other_shop,
+            invoice_number='OTHER-SALE-001',
+            invoice_type='SALE',
+            invoice_date=today,
+            status='FINALIZED',
+            total_amount='900.00',
+            created_by=other_owner,
+        )
+
+        own_party = Party.objects.create(
+            shop=self.shop,
+            full_name='مشتری خودی',
+            roles=['CUSTOMER'],
+        )
+        other_party = Party.objects.create(
+            shop=other_shop,
+            full_name='مشتری فروشگاه دوم',
+            roles=['CUSTOMER'],
+        )
+        Payment.objects.create(
+            shop=self.shop,
+            party=own_party,
+            direction='RECEIVED',
+            method='MONEY',
+            amount_money='50.00',
+            created_by=self.user,
+        )
+        Payment.objects.create(
+            shop=other_shop,
+            party=other_party,
+            direction='RECEIVED',
+            method='MONEY',
+            amount_money='500.00',
+            created_by=other_owner,
+        )
+
+        own_product = InventoryItem.objects.create(
+            shop=self.shop,
+            name='محصول خودی',
+            purity=750,
+            weight_grams='1.250',
+        )
+        other_product = InventoryItem.objects.create(
+            shop=other_shop,
+            name='محصول فروشگاه دوم',
+            purity=750,
+            weight_grams='9.000',
+        )
+        InventoryMovement.objects.create(
+            shop=self.shop,
+            product=own_product,
+            movement_type='ADJUSTMENT',
+            quantity_change=2,
+            weight_change_grams='1.250',
+            created_by=self.user,
+        )
+        InventoryMovement.objects.create(
+            shop=other_shop,
+            product=other_product,
+            movement_type='ADJUSTMENT',
+            quantity_change=9,
+            weight_change_grams='9.000',
+            created_by=other_owner,
+        )
+
+        response = self.client.get(
+            f'/api/v1/reports/?date_from={today.isoformat()}&date_to={today.isoformat()}'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        data = response.data['data']
+        self.assertEqual(data['sales'], {'count': 1, 'total': '100.00'})
+        self.assertEqual(data['payments']['count'], 1)
+        self.assertEqual(data['payments']['money_received'], '50.00')
+        self.assertEqual(data['inventory_movements']['count'], 1)
+        self.assertEqual(data['inventory_movements']['quantity_delta'], 2)
+        self.assertEqual(data['inventory_movements']['weight_delta_grams'], '1.250')
