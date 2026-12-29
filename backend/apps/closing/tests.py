@@ -7,7 +7,7 @@ from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from rest_framework import status
-from rest_framework.test import APITestCase
+from rest_framework.test import APIClient, APITestCase
 from django.utils import timezone
 
 from apps.accounts.models import User
