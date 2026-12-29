@@ -222,7 +222,8 @@ export default function InventoryPage() {
               <tr className="bg-ivory text-muted text-[13px] text-right">
                 <th className="px-3 py-2.5 font-medium">شناسه</th>
                 <th className="px-3 py-2.5 font-medium">نوع</th>
-                <th className="px-3 py-2.5 font-medium">وزن (گرم)</th>
+                <th className="px-3 py-2.5 font-medium">وزن هر قطعه</th>
+                <th className="px-3 py-2.5 font-medium">تعداد موجود</th>
                 <th className="px-3 py-2.5 font-medium">عیار</th>
                 <th className="px-3 py-2.5 font-medium">تاریخ ثبت</th>
                 <th className="px-3 py-2.5 font-medium">وضعیت</th>
@@ -238,6 +239,7 @@ export default function InventoryPage() {
                   </td>
                   <td className="px-3 py-3.5">{CATEGORY_LABEL[i.category]}</td>
                   <td className="px-3 py-3.5">{formatWeight(i.weight_grams)}</td>
+                  <td className="px-3 py-3.5">{(i.available_quantity ?? (i.status === "AVAILABLE" ? 1 : 0)).toLocaleString("fa-IR")}</td>
                   <td className="px-3 py-3.5">{i.carat.toLocaleString("fa-IR")}</td>
                   <td className="px-3 py-3.5">{formatDate(i.created_at)}</td>
                   <td className="px-3 py-3.5">
