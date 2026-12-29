@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   CATEGORY_LABEL,
   listInventory,
+  createOpeningBalance,
   type Category,
   type InventoryItem,
   type ItemStatus,
@@ -53,6 +54,13 @@ export default function InventoryPage() {
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<Filter>("ALL");
   const [search, setSearch] = useState("");
+  const [showCreate, setShowCreate] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [name, setName] = useState("");
+  const [category, setCategory] = useState<Category>("NEW_GOLD");
+  const [weight, setWeight] = useState("");
+  const [purity, setPurity] = useState("750");
+  const [quantity, setQuantity] = useState("1");
 
   useEffect(() => {
     listInventory()
@@ -60,6 +68,32 @@ export default function InventoryPage() {
       .catch((e) => setError(messageFor(e)))
       .finally(() => setLoading(false));
   }, []);
+
+  async function submitNewItem(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setSaving(true);
+    try {
+      await createOpeningBalance({
+        name: name.trim(),
+        category,
+        weight_grams: weight,
+        purity: Number(purity),
+        quantity: Number(quantity),
+      });
+      const refreshed = await listInventory();
+      setItems(refreshed);
+      setName("");
+      setWeight("");
+      setPurity("750");
+      setQuantity("1");
+      setShowCreate(false);
+    } catch (e) {
+      setError(messageFor(e));
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const shown = items.filter(
     (i) => (filter === "ALL" || i.category === filter) && matches(i, search)
@@ -73,14 +107,47 @@ export default function InventoryPage() {
         actions={
           <button
             type="button"
-            disabled
-            title="روش ثبت قطعه هنوز نهایی نشده است"
+            onClick={() => setShowCreate((value) => !value)}
             className={btnPrimary}
           >
-            ثبت قطعه جدید
+            {showCreate ? "بستن فرم" : "ثبت قطعه جدید"}
           </button>
         }
       />
+
+      {showCreate && (
+        <Card compact>
+          <form onSubmit={submitNewItem} className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <label className="flex flex-col gap-1.5 text-sm">
+              نام یا شرح قطعه
+              <input required maxLength={150} value={name} onChange={(e) => setName(e.target.value)} className="h-11 rounded-xl border border-sand px-3" placeholder="مثلاً انگشتر طلای ۱۸ عیار" />
+            </label>
+            <label className="flex flex-col gap-1.5 text-sm">
+              دسته‌بندی
+              <select value={category} onChange={(e) => setCategory(e.target.value as Category)} className="h-11 rounded-xl border border-sand px-3">
+                {FILTERS.filter((f) => f.key !== "ALL").map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1.5 text-sm">
+              وزن هر قطعه (گرم)
+              <input required type="number" min="0.001" step="0.001" value={weight} onChange={(e) => setWeight(e.target.value)} className="h-11 rounded-xl border border-sand px-3" />
+            </label>
+            <label className="flex flex-col gap-1.5 text-sm">
+              خلوص (از ۱۰۰۰؛ طلای ۱۸ عیار = ۷۵۰)
+              <input required type="number" min="1" max="1000" step="1" value={purity} onChange={(e) => setPurity(e.target.value)} className="h-11 rounded-xl border border-sand px-3" />
+            </label>
+            <label className="flex flex-col gap-1.5 text-sm">
+              تعداد
+              <input required type="number" min="1" step="1" value={quantity} onChange={(e) => setQuantity(e.target.value)} className="h-11 rounded-xl border border-sand px-3" />
+            </label>
+            <div className="flex items-end">
+              <button type="submit" disabled={saving} className={btnPrimary}>
+                {saving ? "در حال ثبت..." : "ثبت موجودی"}
+              </button>
+            </div>
+          </form>
+        </Card>
+      )}
 
       {error && (
         <div className="rounded-xl bg-red-50 text-red-800 p-4 text-sm">{error}</div>
