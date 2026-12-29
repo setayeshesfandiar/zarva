@@ -115,8 +115,16 @@ class DailyReopenView(APIView):
             return denied
         if not request.user.shop_id:
             return error('SHOP_REQUIRED', 'کاربر به فروشگاه متصل نیست.', 403)
+
+        # Keep the same lock order as closing and all stock/payment/invoice writes:
+        # lock the tenant row first, then the daily-closing row. This serializes
+        # reopening against concurrent writes and avoids lock-order deadlocks.
+        shop = Shop.objects.select_for_update().filter(pk=request.user.shop_id).first()
+        if shop is None:
+            return error('SHOP_REQUIRED', 'فروشگاه معتبر نیست.', 403)
+
         day = timezone.localdate()
-        closing = DailyClosing.objects.select_for_update().filter(shop_id=request.user.shop_id, closing_date=day).first()
+        closing = DailyClosing.objects.select_for_update().filter(shop_id=shop.pk, closing_date=day).first()
         if not closing or not closing.is_closed:
             return error('DAY_NOT_CLOSED', 'برای امروز بستن روز فعالی وجود ندارد.', 404)
         reason = str(request.data.get('reason', '')).strip()
