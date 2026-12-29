@@ -1,5 +1,12 @@
 ﻿from decimal import Decimal
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+from django.db import close_old_connections, connection
+from django.test import TransactionTestCase, skipUnlessDBFeature
+
+
 from django.test import TestCase
 from django.core.exceptions import ValidationError
 from django.utils import timezone
@@ -1248,3 +1255,65 @@ class PaymentAPICrossShopIsolationTests(TestCase):
         self.payment.refresh_from_db()
         self.assertEqual(self.payment.shop_id, self.shop.id)
 
+
+
+
+@skipUnlessDBFeature('has_select_for_update')
+class ConcurrentPaymentIdempotencyTests(TransactionTestCase):
+    reset_sequences = True
+
+    def setUp(self):
+        self.shop = Shop.objects.create(name='فروشگاه پرداخت هم‌زمان')
+        self.user = User.objects.create_user(
+            username='concurrent_payment_owner',
+            password='TestPassword123!',
+            shop=self.shop,
+        )
+        self.party = Party.objects.create(
+            shop=self.shop,
+            full_name='مشتری تست هم‌زمان',
+            roles=['CUSTOMER'],
+        )
+
+    def _create_payment(self, barrier):
+        close_old_connections()
+        try:
+            user = User.objects.get(pk=self.user.pk)
+            party = Party.objects.get(pk=self.party.pk)
+            barrier.wait(timeout=10)
+            payment, created = create_payment(
+                user=user,
+                validated_data={
+                    'party': party,
+                    'direction': Payment.Direction.RECEIVED,
+                    'method': Payment.Method.MONEY,
+                    'amount_money': Decimal('1000000.00'),
+                    'gold_weight_grams': None,
+                    'gold_purity': None,
+                    'payment_method': Payment.PaymentMethod.CASH,
+                    'tracking_code': '',
+                    'notes': '',
+                    'invoice': None,
+                    'idempotency_key': 'concurrent-payment-idempotency',
+                },
+            )
+            return payment.pk, created
+        finally:
+            connection.close()
+
+    def test_concurrent_same_idempotency_key_creates_one_payment(self):
+        barrier = Barrier(2)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [
+                executor.submit(self._create_payment, barrier)
+                for _ in range(2)
+            ]
+            results = [future.result(timeout=30) for future in futures]
+
+        self.assertEqual(len({payment_id for payment_id, _ in results}), 1)
+        self.assertEqual(sorted(created for _, created in results), [False, True])
+        self.assertEqual(Payment.objects.filter(shop=self.shop).count(), 1)
+        self.assertEqual(
+            PartyLedgerEntry.objects.filter(shop=self.shop).count(),
+            1,
+        )
