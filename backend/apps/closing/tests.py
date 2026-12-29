@@ -80,3 +80,47 @@ class ClosingAndReportsAPITests(APITestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['data']['closed_dates'], [])
+
+    def test_daily_closing_status_does_not_expose_another_shop(self):
+        other_shop = Shop.objects.create(name='فروشگاه دیگر')
+        other_owner = User.objects.create_user(
+            username='other_closing_owner',
+            password='TestPass123!',
+            full_name='مالک دوم',
+            shop=other_shop,
+        )
+        DailyClosing.objects.create(
+            shop=other_shop,
+            closing_date=timezone.localdate(),
+            summary={'secret': 'other shop data'},
+            closed_by=other_owner,
+        )
+
+        response = self.client.get('/api/v1/day-closing/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(response.data['data']['is_closed'])
+        self.assertIsNone(response.data['data']['closing'])
+
+    def test_reports_do_not_expose_another_shop_closed_dates(self):
+        other_shop = Shop.objects.create(name='فروشگاه گزارش دیگر')
+        other_owner = User.objects.create_user(
+            username='other_reports_owner',
+            password='TestPass123!',
+            full_name='مالک گزارش دوم',
+            shop=other_shop,
+        )
+        today = timezone.localdate()
+        DailyClosing.objects.create(
+            shop=other_shop,
+            closing_date=today,
+            summary={'secret': 'other shop data'},
+            closed_by=other_owner,
+        )
+
+        response = self.client.get(
+            f'/api/v1/reports/?date_from={today.isoformat()}&date_to={today.isoformat()}'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['data']['closed_dates'], [])
