@@ -93,6 +93,27 @@ class PartyAPICrossShopIsolationTests(APITestCase):
             'مشتری فروشگاه دوم',
         )
 
+    def test_other_shop_party_cannot_be_replaced_with_put(self):
+        response = self.client.put(
+            f'{self.list_url}{self.party2.id}/',
+            {
+                'full_name': 'جایگزینی غیرمجاز',
+                'phone': '09129999999',
+                'roles': ['SUPPLIER'],
+            },
+            format='json',
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+        self.party2.refresh_from_db()
+        self.assertEqual(self.party2.full_name, 'مشتری فروشگاه دوم')
+        self.assertEqual(self.party2.phone, '09120000002')
+        self.assertEqual(self.party2.roles, ['CUSTOMER'])
+
     def test_create_party_uses_authenticated_user_shop(self):
         response = self.client.post(
             self.list_url,
