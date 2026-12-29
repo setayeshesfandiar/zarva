@@ -83,7 +83,7 @@ export function mockAddItem(
   quantity: number
 ): InventoryItem {
   const list = read();
-  const nextId = Math.max(...list.map((i) => i.id)) + 1;
+  const nextId = Math.max(0, ...list.map((i) => i.id)) + 1;
   const item: InventoryItem = {
     id: nextId,
     code: "ZR-" + String(nextId).padStart(4, "0"),
@@ -102,12 +102,26 @@ export function mockAddItem(
 
 // فقط Mock: فروش جدید قطعه را «فروخته‌شده» می‌کند
 export function mockMarkSold(id: number): void {
-  write(read().map((i) => (i.id === id ? {
-    ...i,
-    status: "SOLD" as ItemStatus,
-    available_quantity: 0,
-    available_weight_grams: "0.000",
-  } : i)));
+  write(read().map((item) => {
+    if (item.id !== id) return item;
+    const currentQuantity =
+      item.available_quantity ?? (item.status === "AVAILABLE" ? 1 : 0);
+    const currentWeight = Number(
+      item.available_weight_grams ??
+        (currentQuantity * Number(item.weight_grams)).toFixed(3)
+    );
+    const nextQuantity = Math.max(0, currentQuantity - 1);
+    const nextWeight = Math.max(
+      0,
+      currentWeight - Number(item.weight_grams)
+    );
+    return {
+      ...item,
+      status: nextQuantity > 0 ? "AVAILABLE" as ItemStatus : "SOLD" as ItemStatus,
+      available_quantity: nextQuantity,
+      available_weight_grams: nextWeight.toFixed(3),
+    };
+  }));
 }
 
 // شناسه‌ی QR دریافتی از API یا شناسه‌ی نمونه در Mock
