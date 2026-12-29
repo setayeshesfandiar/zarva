@@ -1,5 +1,9 @@
 
-from django.test import TestCase
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+from django.db import close_old_connections, connection
+from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from rest_framework import status
@@ -258,3 +262,52 @@ class ClosingAndReportsAPITests(APITestCase):
         self.assertEqual(data['inventory_movements']['count'], 1)
         self.assertEqual(data['inventory_movements']['quantity_delta'], 2)
         self.assertEqual(data['inventory_movements']['weight_delta_grams'], '1.250')
+
+@skipUnlessDBFeature('has_select_for_update')
+class ConcurrentDayClosingTests(TransactionTestCase):
+    reset_sequences = True
+
+    def setUp(self):
+        self.shop = Shop.objects.create(name='فروشگاه تست بستن هم‌زمان')
+        self.user = User.objects.create_user(
+            username='concurrent_closing_owner',
+            password='TestPass123!',
+            full_name='مالک تست هم‌زمان',
+            shop=self.shop,
+            role='OWNER',
+        )
+
+    def _close_day(self, barrier):
+        close_old_connections()
+        try:
+            user = User.objects.get(pk=self.user.pk)
+            client = APIClient()
+            client.force_authenticate(user=user)
+            barrier.wait(timeout=10)
+            response = client.post(
+                '/api/v1/day-closing/',
+                {},
+                format='json',
+            )
+            return response.status_code
+        finally:
+            connection.close()
+
+    def test_two_simultaneous_close_requests_create_one_closing(self):
+        barrier = Barrier(2)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [
+                executor.submit(self._close_day, barrier)
+                for _ in range(2)
+            ]
+            results = sorted(future.result(timeout=30) for future in futures)
+
+        self.assertEqual(
+            results,
+            [status.HTTP_201_CREATED, status.HTTP_409_CONFLICT],
+        )
+        self.assertEqual(
+            DailyClosing.objects.filter(shop=self.shop).count(),
+            1,
+        )
+
