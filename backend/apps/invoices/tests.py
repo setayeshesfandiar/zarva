@@ -971,6 +971,46 @@ class InvoiceAPICrossShopIsolationTests(InvoiceTestBase):
             Invoice.Status.FINALIZED,
         )
 
+    def test_other_shop_cannot_return_invoice(self):
+        finalize_invoice(self.invoice.id, self.user)
+        movement_count = InventoryMovement.objects.filter(
+            source_id=self.invoice.id,
+            source_type='INVOICE_REVERSAL',
+        ).count()
+
+        response = self.client.post(
+            f'{self.invoice_url}return/',
+            {'reason': 'تلاش برای مرجوعی بین فروشگاه‌ها'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.status, Invoice.Status.FINALIZED)
+        self.assertEqual(
+            InventoryMovement.objects.filter(
+                source_id=self.invoice.id,
+                source_type='INVOICE_REVERSAL',
+            ).count(),
+            movement_count,
+        )
+
+    def test_other_shop_cannot_correct_invoice(self):
+        finalize_invoice(self.invoice.id, self.user)
+
+        response = self.client.post(
+            f'{self.invoice_url}correction/',
+            {},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.status, Invoice.Status.FINALIZED)
+        self.assertFalse(
+            Invoice.objects.filter(corrects_invoice=self.invoice).exists()
+        )
+
 
 class InvoicePreviewAPITests(InvoiceTestBase):
 
