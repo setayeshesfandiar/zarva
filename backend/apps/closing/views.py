@@ -11,7 +11,7 @@ from rest_framework.views import APIView
 
 from apps.invoices.models import Invoice
 from apps.inventory.models import InventoryItem, InventoryMovement
-from apps.payments.models import Payment
+from apps.payments.models import Payment, PartyLedgerEntry
 from apps.shops.models import Shop
 
 from .models import DailyClosing
@@ -30,6 +30,23 @@ def owner_required(request):
 def daily_summary(shop_id, day):
     invoices = Invoice.objects.filter(shop_id=shop_id, invoice_date=day, status='FINALIZED')
     payments = Payment.objects.filter(shop_id=shop_id, created_at__date=day)
+    payment_ledger = PartyLedgerEntry.objects.filter(
+        shop_id=shop_id,
+        created_at__date=day,
+        entry_type__in=[
+            PartyLedgerEntry.EntryType.PAYMENT,
+            PartyLedgerEntry.EntryType.REVERSAL,
+        ],
+        method=Payment.Method.MONEY,
+    )
+    money_received_delta = (
+        payment_ledger.filter(direction=Payment.Direction.RECEIVED)
+        .aggregate(v=Sum('money_delta'))['v'] or Decimal('0')
+    )
+    money_paid_delta = (
+        payment_ledger.filter(direction=Payment.Direction.PAID)
+        .aggregate(v=Sum('money_delta'))['v'] or Decimal('0')
+    )
     movements = InventoryMovement.objects.filter(shop_id=shop_id, created_at__date=day)
     return {
         'invoices': {
@@ -41,8 +58,9 @@ def daily_summary(shop_id, day):
         },
         'payments': {
             'count': payments.count(),
-            'money_received': str(payments.filter(method='MONEY', direction='RECEIVED').aggregate(v=Sum('amount_money'))['v'] or Decimal('0')),
-            'money_paid': str(payments.filter(method='MONEY', direction='PAID').aggregate(v=Sum('amount_money'))['v'] or Decimal('0')),
+            # Net cash movement includes payment reversals recorded in the ledger.
+            'money_received': str(-money_received_delta),
+            'money_paid': str(money_paid_delta),
         },
         'inventory_movements': {
             'count': movements.count(),
@@ -157,6 +175,23 @@ class ReportsView(APIView):
         sales = Invoice.objects.filter(shop_id=shop_id, status='FINALIZED', invoice_type='SALE', invoice_date__range=[date_from, date_to])
         purchases = Invoice.objects.filter(shop_id=shop_id, status='FINALIZED', invoice_type='PURCHASE', invoice_date__range=[date_from, date_to])
         payments = Payment.objects.filter(shop_id=shop_id, created_at__date__range=[date_from, date_to])
+        payment_ledger = PartyLedgerEntry.objects.filter(
+            shop_id=shop_id,
+            created_at__date__range=[date_from, date_to],
+            entry_type__in=[
+                PartyLedgerEntry.EntryType.PAYMENT,
+                PartyLedgerEntry.EntryType.REVERSAL,
+            ],
+            method=Payment.Method.MONEY,
+        )
+        money_received_delta = (
+            payment_ledger.filter(direction=Payment.Direction.RECEIVED)
+            .aggregate(v=Sum('money_delta'))['v'] or Decimal('0')
+        )
+        money_paid_delta = (
+            payment_ledger.filter(direction=Payment.Direction.PAID)
+            .aggregate(v=Sum('money_delta'))['v'] or Decimal('0')
+        )
         movements = InventoryMovement.objects.filter(
             shop_id=shop_id,
             created_at__date__range=[date_from, date_to],
@@ -174,7 +209,11 @@ class ReportsView(APIView):
             'closed_dates': [day.isoformat() for day in closed_dates],
             'sales': {'count': sales.count(), 'total': str(sales.aggregate(v=Sum('total_amount'))['v'] or Decimal('0'))},
             'purchases': {'count': purchases.count(), 'total': str(purchases.aggregate(v=Sum('total_amount'))['v'] or Decimal('0'))},
-            'payments': {'count': payments.count(), 'money_received': str(payments.filter(method='MONEY', direction='RECEIVED').aggregate(v=Sum('amount_money'))['v'] or Decimal('0')), 'money_paid': str(payments.filter(method='MONEY', direction='PAID').aggregate(v=Sum('amount_money'))['v'] or Decimal('0'))},
+            'payments': {
+                'count': payments.count(),
+                'money_received': str(-money_received_delta),
+                'money_paid': str(money_paid_delta),
+            },
             'inventory': {'active_products': inventory.count(), 'by_category': list(inventory.values('category').annotate(count=Count('id')).order_by('category'))},
             'inventory_movements': {
                 'count': movements.count(),
