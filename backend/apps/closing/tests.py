@@ -93,6 +93,55 @@ class ClosingAndReportsAPITests(APITestCase):
         self.assertIn('weight_delta_grams', response.data['data']['inventory_movements'])
         self.assertIn('closed_dates', response.data['data'])
 
+    def test_daily_preview_and_reports_use_same_finalized_invoice_totals(self):
+        from apps.invoices.models import Invoice
+
+        today = timezone.localdate()
+        Invoice.objects.create(
+            shop=self.shop,
+            invoice_number='REPORT-SALE-FINAL',
+            invoice_type=Invoice.InvoiceType.SALE,
+            invoice_date=today,
+            status=Invoice.Status.FINALIZED,
+            total_amount='125000.00',
+            created_by=self.user,
+        )
+        Invoice.objects.create(
+            shop=self.shop,
+            invoice_number='REPORT-PURCHASE-FINAL',
+            invoice_type=Invoice.InvoiceType.PURCHASE,
+            invoice_date=today,
+            status=Invoice.Status.FINALIZED,
+            total_amount='40000.00',
+            created_by=self.user,
+        )
+        Invoice.objects.create(
+            shop=self.shop,
+            invoice_number='REPORT-SALE-REVERSED',
+            invoice_type=Invoice.InvoiceType.SALE,
+            invoice_date=today,
+            status=Invoice.Status.REVERSED,
+            total_amount='900000.00',
+            created_by=self.user,
+        )
+
+        report = self.client.get(
+            f'/api/v1/reports/?date_from={today.isoformat()}&date_to={today.isoformat()}'
+        )
+        closing_status = self.client.get('/api/v1/day-closing/')
+
+        self.assertEqual(report.status_code, status.HTTP_200_OK)
+        self.assertEqual(closing_status.status_code, status.HTTP_200_OK)
+        preview = closing_status.data['data']['preview']
+        self.assertEqual(report.data['data']['sales']['count'], preview['invoices']['sales_count'])
+        self.assertEqual(report.data['data']['sales']['total'], preview['invoices']['sales_total'])
+        self.assertEqual(report.data['data']['purchases']['count'], preview['invoices']['purchase_count'])
+        self.assertEqual(report.data['data']['purchases']['total'], preview['invoices']['purchase_total'])
+        self.assertEqual(report.data['data']['sales']['count'], 1)
+        self.assertEqual(report.data['data']['purchases']['count'], 1)
+        self.assertEqual(report.data['data']['sales']['total'], '125000.00')
+        self.assertEqual(report.data['data']['purchases']['total'], '40000.00')
+
     def test_reports_only_list_closings_that_remain_closed(self):
         today = timezone.localdate()
         closing = DailyClosing.objects.create(
