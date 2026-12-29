@@ -1230,3 +1230,29 @@ class InvoicePreviewAPITests(InvoiceTestBase):
         invoice = Invoice.objects.get(pk=invoice_id, shop=self.shop)
         self.assertEqual(invoice.status, Invoice.Status.FINALIZED)
         self.assertEqual(invoice.created_by_id, self.user.id)
+
+    def test_staff_can_reverse_finalized_invoice_for_own_shop(self):
+        self.user.role = 'STAFF'
+        self.user.save(update_fields=['role'])
+
+        invoice = self.create_invoice()
+        finalize_invoice(invoice.id, self.user)
+
+        response = self.client.post(
+            f'/api/v1/invoices/{invoice.id}/reverse/',
+            {'reason': 'ابطال فاکتور توسط کارمند'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.status, Invoice.Status.REVERSED)
+        self.assertTrue(
+            InventoryMovement.objects.filter(
+                shop=self.shop,
+                source_type='INVOICE_REVERSAL',
+                source_id=invoice.id,
+            ).exists()
+        )
+
