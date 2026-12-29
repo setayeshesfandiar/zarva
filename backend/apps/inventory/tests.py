@@ -466,6 +466,41 @@ class InventoryAPITests(APITestCase):
             Decimal('12.500')
         )
 
+    def test_inventory_summary_excludes_other_shop_movements(self):
+        own_product = self.create_product(name='موجودی فروشگاه خودم')
+        self.create_movement(
+            own_product,
+            quantity=2,
+            weight=Decimal('4.000')
+        )
+
+        other_product = InventoryItem.objects.create(
+            shop=self.other_shop,
+            name='موجودی فروشگاه دیگر',
+            category='NEW_GOLD',
+            purity=750,
+            weight_grams=Decimal('9.000'),
+            quantity=5,
+        )
+        InventoryMovement.objects.create(
+            shop=self.other_shop,
+            product=other_product,
+            movement_type='OPENING_BALANCE',
+            quantity_change=5,
+            weight_change_grams=Decimal('45.000'),
+            created_by=self.other_user,
+        )
+
+        response = self.client.get(self.summary_url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        data = response.data['data']
+        self.assertEqual(data['total_items'], 2)
+        self.assertEqual(
+            Decimal(data['total_weight_grams']),
+            Decimal('4.000')
+        )
+
     def test_product_list_only_returns_current_shop_products(self):
         self.create_product(name='محصول فروشگاه اول')
 
