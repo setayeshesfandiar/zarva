@@ -59,8 +59,8 @@ def daily_summary(shop_id, day):
         'payments': {
             'count': payments.count(),
             # Net cash movement includes payment reversals recorded in the ledger.
-            'money_received': str(-money_received_delta),
-            'money_paid': str(money_paid_delta),
+            'money_received': str((-money_received_delta).quantize(Decimal('0.01'))),
+            'money_paid': str(money_paid_delta.quantize(Decimal('0.01'))),
         },
         'inventory_movements': {
             'count': movements.count(),
@@ -211,8 +211,8 @@ class ReportsView(APIView):
             'purchases': {'count': purchases.count(), 'total': str(purchases.aggregate(v=Sum('total_amount'))['v'] or Decimal('0'))},
             'payments': {
                 'count': payments.count(),
-                'money_received': str(-money_received_delta),
-                'money_paid': str(money_paid_delta),
+                'money_received': str((-money_received_delta).quantize(Decimal('0.01'))),
+                'money_paid': str(money_paid_delta.quantize(Decimal('0.01'))),
             },
             'inventory': {'active_products': inventory.count(), 'by_category': list(inventory.values('category').annotate(count=Count('id')).order_by('category'))},
             'inventory_movements': {
