@@ -21,6 +21,12 @@ export interface RegisterInput {
 
 type Session = User;
 
+export interface RegistrationResult {
+  message: string;
+  status: string;
+  username: string;
+}
+
 const DEVICE_ID_KEY = "zarva_device_id";
 
 const MOCK_USER: User = {
@@ -96,32 +102,22 @@ export async function login(username: string, password: string) {
   return data;
 }
 
-export async function register(input: RegisterInput) {
+export async function register(input: RegisterInput): Promise<RegistrationResult> {
   dropTokens();
-  let data: Session;
 
   if (USE_MOCK_AUTH) {
     await new Promise((r) => setTimeout(r, 600));
-    data = {
-      id: 2,
+    return {
+      message: "درخواست ثبت‌نام ثبت شد و پس از بررسی مدیر زروا اطلاع‌رسانی می‌شود.",
+      status: "PENDING",
       username: input.username,
-      full_name: input.full_name,
-      role: "OWNER",
-      shop_id: 2,
     };
-  } else {
-    data = await api<Session>("/auth/register/", {
-      method: "POST",
-      body: JSON.stringify({
-        ...input,
-        device_id: getDeviceId(),
-        device_name: getDeviceName(),
-      }),
-    });
   }
 
-  saveSession(data);
-  return data;
+  return api<RegistrationResult>("/auth/register/", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 }
 
 export async function getMe(): Promise<User> {
