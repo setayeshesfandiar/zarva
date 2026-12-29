@@ -1,5 +1,12 @@
 ﻿
 from decimal import Decimal
+
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+from django.db import close_old_connections, connection
+from django.test import TransactionTestCase, skipUnlessDBFeature
+
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
@@ -1355,3 +1362,110 @@ class InvoicePreviewAPITests(InvoiceTestBase):
         self.assertEqual(corrected.created_by_id, self.user.id)
         self.assertEqual(corrected.correction_reason, 'اصلاح فاکتور توسط کارمند')
         self.assertEqual(corrected.status, Invoice.Status.DRAFT)
+
+
+
+@skipUnlessDBFeature('has_select_for_update')
+class ConcurrentInvoiceFinalizationTests(TransactionTestCase):
+    reset_sequences = True
+
+    def setUp(self):
+        User = get_user_model()
+        self.shop = Shop.objects.create(
+            name='فروشگاه نهایی‌سازی هم‌زمان',
+            default_karat=18,
+        )
+        self.user = User.objects.create_user(
+            username='concurrent_invoice_owner',
+            password='TestPassword123!',
+            full_name='مالک تست',
+            shop=self.shop,
+            role='OWNER',
+        )
+        self.party = Party.objects.create(
+            shop=self.shop,
+            full_name='مشتری تست',
+            roles=['CUSTOMER'],
+        )
+        self.product = InventoryItem.objects.create(
+            shop=self.shop,
+            name='انگشتر موجودی‌دار',
+            category=InventoryItem.Category.NEW_GOLD,
+            purity=750,
+            weight_grams='5.000',
+            quantity=1,
+            ownership_type=InventoryItem.OwnershipType.SHOP_OWNED,
+        )
+        InventoryMovement.objects.create(
+            shop=self.shop,
+            product=self.product,
+            movement_type=InventoryMovement.MovementType.OPENING_BALANCE,
+            quantity_change=1,
+            weight_change_grams='5.000',
+            created_by=self.user,
+        )
+        self.invoice = Invoice.objects.create(
+            shop=self.shop,
+            invoice_number='CONCURRENT-FINALIZE-001',
+            invoice_type=Invoice.InvoiceType.SALE,
+            party=self.party,
+            created_by=self.user,
+            subtotal='42500000.00',
+            wage_total='4250000.00',
+            profit_total='3272500.00',
+            tax_total='225675.00',
+            total_amount='50248175.00',
+        )
+        InvoiceItem.objects.create(
+            invoice=self.invoice,
+            product=self.product,
+            quantity=1,
+            weight_grams='5.000',
+            purity=750,
+            rate_per_gram='8500000.00',
+            base_amount='42500000.00',
+            wage_percent='10.00',
+            wage_amount='4250000.00',
+            profit_percent='7.00',
+            profit_amount='3272500.00',
+            tax_percent='3.00',
+            tax_amount='225675.00',
+            total_amount='50248175.00',
+        )
+
+    def _finalize(self, barrier):
+        close_old_connections()
+        try:
+            user = get_user_model().objects.get(pk=self.user.pk)
+            barrier.wait(timeout=10)
+            try:
+                finalize_invoice(self.invoice.pk, user)
+                return 'success'
+            except ValueError:
+                return 'conflict'
+        finally:
+            connection.close()
+
+    def test_concurrent_finalize_has_exactly_one_accounting_effect(self):
+        barrier = Barrier(2)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [
+                executor.submit(self._finalize, barrier)
+                for _ in range(2)
+            ]
+            results = sorted(future.result(timeout=30) for future in futures)
+
+        self.assertEqual(results, ['conflict', 'success'])
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.status, Invoice.Status.FINALIZED)
+        self.assertEqual(
+            InventoryMovement.objects.filter(
+                source_type='INVOICE',
+                source_id=self.invoice.pk,
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            PartyLedgerEntry.objects.filter(invoice=self.invoice).count(),
+            1,
+        )
