@@ -1,5 +1,7 @@
 
 from django.test import TestCase
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from rest_framework import status
 from rest_framework.test import APITestCase
 from django.utils import timezone
@@ -33,6 +35,35 @@ class ClosingAndReportsAPITests(APITestCase):
         self.assertEqual(closing.reopen_reason, 'اصلاح فاکتور')
         status_response = self.client.get('/api/v1/day-closing/')
         self.assertEqual(status_response.data['data']['closing']['reopen_reason'], 'اصلاح فاکتور')
+
+    def test_reopen_locks_shop_before_daily_closing(self):
+        self.client.post('/api/v1/day-closing/', {}, format='json')
+
+        with CaptureQueriesContext(connection) as captured:
+            response = self.client.post(
+                '/api/v1/day-closing/reopen/',
+                {'reason': 'بررسی ترتیب قفل‌ها'},
+                format='json',
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        # PostgreSQL is the production database and is the only backend where
+        # SELECT FOR UPDATE is observable in generated SQL.
+        if connection.vendor == 'postgresql':
+            statements = [
+                query['sql'].upper()
+                for query in captured.captured_queries
+            ]
+            shop_lock = next(
+                index for index, sql in enumerate(statements)
+                if 'FROM "SHOPS_SHOP"' in sql and 'FOR UPDATE' in sql
+            )
+            closing_lock = next(
+                index for index, sql in enumerate(statements)
+                if 'FROM "CLOSING_DAILYCLOSING"' in sql and 'FOR UPDATE' in sql
+            )
+            self.assertLess(shop_lock, closing_lock)
 
     def test_reopen_day_requires_reason(self):
         self.client.post('/api/v1/day-closing/', {}, format='json')
