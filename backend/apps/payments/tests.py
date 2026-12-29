@@ -1301,6 +1301,58 @@ class ConcurrentPaymentIdempotencyTests(TransactionTestCase):
         finally:
             connection.close()
 
+    def _reverse_payment(self, payment_id, barrier):
+        close_old_connections()
+        try:
+            user = User.objects.get(pk=self.user.pk)
+            barrier.wait(timeout=10)
+            try:
+                reverse_payment(
+                    payment_id=payment_id,
+                    user=user,
+                    reason='برگشت هم‌زمان آزمایشی',
+                )
+                return 'success'
+            except ValidationError:
+                return 'conflict'
+        finally:
+            connection.close()
+
+    def test_concurrent_payment_reversal_creates_one_reversal_entry(self):
+        payment, created = create_payment(
+            user=self.user,
+            validated_data={
+                'party': self.party,
+                'direction': Payment.Direction.RECEIVED,
+                'method': Payment.Method.MONEY,
+                'amount_money': Decimal('1000000.00'),
+                'gold_weight_grams': None,
+                'gold_purity': None,
+                'payment_method': Payment.PaymentMethod.CASH,
+                'tracking_code': '',
+                'notes': '',
+                'invoice': None,
+                'idempotency_key': 'payment-to-reverse-concurrently',
+            },
+        )
+        self.assertTrue(created)
+
+        barrier = Barrier(2)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [
+                executor.submit(self._reverse_payment, payment.pk, barrier)
+                for _ in range(2)
+            ]
+            results = sorted(future.result(timeout=30) for future in futures)
+
+        self.assertEqual(results, ['conflict', 'success'])
+        self.assertEqual(
+            PartyLedgerEntry.objects.filter(
+                reversal_of__payment=payment,
+            ).count(),
+            1,
+        )
+
     def test_concurrent_same_idempotency_key_creates_one_payment(self):
         barrier = Barrier(2)
         with ThreadPoolExecutor(max_workers=2) as executor:
