@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   CATEGORY_LABEL,
   listInventory,
@@ -69,7 +69,7 @@ export default function InventoryPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  async function submitNewItem(event: React.FormEvent<HTMLFormElement>) {
+  async function submitNewItem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     setSaving(true);
@@ -99,19 +99,47 @@ export default function InventoryPage() {
     (i) => (filter === "ALL" || i.category === filter) && matches(i, search)
   );
 
+  function exportCsv() {
+    const escapeCell = (value: string | number) =>
+      '"' + String(value).replace(/"/g, '""') + '"';
+    const rows = [
+      ["شناسه", "دسته‌بندی", "وزن (گرم)", "عیار", "تاریخ ثبت", "وضعیت"],
+      ...shown.map((item) => [
+        item.code,
+        CATEGORY_LABEL[item.category],
+        item.weight_grams,
+        item.carat,
+        item.created_at,
+        item.status,
+      ]),
+    ];
+    const csv = "\\uFEFF" + rows.map((row) => row.map(escapeCell).join(",")).join("\\r\\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "zarva-inventory.csv";
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="موجودی"
         subtitle="مشاهده و پیگیری قطعات"
         actions={
-          <button
-            type="button"
-            onClick={() => setShowCreate((value) => !value)}
-            className={btnPrimary}
-          >
-            {showCreate ? "بستن فرم" : "ثبت قطعه جدید"}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={exportCsv} className="rounded-xl border border-sand px-4 py-2.5 text-sm font-medium">
+              خروجی CSV
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCreate((value) => !value)}
+              className={btnPrimary}
+            >
+              {showCreate ? "بستن فرم" : "ثبت قطعه جدید"}
+            </button>
+          </div>
         }
       />
 
