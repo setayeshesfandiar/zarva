@@ -30,6 +30,8 @@ export interface InventoryItem {
   carat: number;
   created_at: string;
   status: ItemStatus;
+  available_quantity?: number;
+  available_weight_grams?: string;
   purchase_invoice?: string;
   qr_code_id?: string;
 }
@@ -136,6 +138,7 @@ interface ProductApi {
   weight_grams: string;
   quantity: number;
   available_quantity: number;
+  available_weight_grams: string;
   created_at: string;
 }
 
@@ -159,6 +162,8 @@ function fromProduct(p: ProductApi): InventoryItem {
     qr_code_id: p.qr_code_id,
     created_at: p.created_at,
     status: p.available_quantity > 0 ? "AVAILABLE" : "SOLD",
+    available_quantity: p.available_quantity,
+    available_weight_grams: p.available_weight_grams,
   };
 }
 
