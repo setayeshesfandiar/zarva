@@ -1188,3 +1188,45 @@ class InvoicePreviewAPITests(InvoiceTestBase):
 
         self.assertEqual(response.status_code, 400)
         self.assertIn('wage_percent', response.data['error']['details']['items'][0])
+
+
+    def test_staff_can_create_and_finalize_invoice_for_own_shop(self):
+        self.user.role = 'STAFF'
+        self.user.save(update_fields=['role'])
+
+        InventoryMovement.objects.create(
+            shop=self.shop,
+            product=self.product,
+            movement_type=InventoryMovement.MovementType.OPENING_BALANCE,
+            quantity_change=1,
+            weight_change_grams='5.000',
+            created_by=self.user,
+        )
+
+        response = self.client.post(
+            '/api/v1/invoices/',
+            {
+                'invoice_type': 'SALE',
+                'party_id': self.party.id,
+                'items': [{
+                    'product_id': self.product.id,
+                    'quantity': 1,
+                    'weight_grams': '5.000',
+                }],
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        invoice_id = response.data['data']['id']
+
+        finalize_response = self.client.post(
+            f'/api/v1/invoices/{invoice_id}/finalize/',
+            {},
+            format='json',
+        )
+
+        self.assertEqual(finalize_response.status_code, 200, finalize_response.data)
+        invoice = Invoice.objects.get(pk=invoice_id, shop=self.shop)
+        self.assertEqual(invoice.status, Invoice.Status.FINALIZED)
+        self.assertEqual(invoice.created_by_id, self.user.id)
