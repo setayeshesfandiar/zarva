@@ -1,7 +1,7 @@
 import { api } from "./client";
 import { localDate } from "./closing";
 import { USE_MOCK_PURCHASES as USE_MOCK } from "./config";
-import { mockAddItem } from "./inventory";
+import { mockAddItem, type Category } from "./inventory";
 
 export const CATEGORIES = [
   { value: "NEW_GOLD", label: "طلای نو" },
@@ -86,7 +86,13 @@ export async function previewPurchase(input: {
 export async function createPurchase(input: PurchaseInput): Promise<PurchaseResult> {
   if (USE_MOCK) {
     await new Promise((resolve) => setTimeout(resolve, 600));
-    mockAddItem(input.category, input.weight, input.carat);
+    mockAddItem(
+      input.categoryLabel,
+      input.category as Category,
+      input.weight,
+      Math.round((input.carat * 1000) / 24),
+      1
+    );
 
     const list = JSON.parse(localStorage.getItem("mock_sales") ?? "[]");
     const id = list.length + 1001;
