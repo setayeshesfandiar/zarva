@@ -1321,3 +1321,37 @@ class InvoicePreviewAPITests(InvoiceTestBase):
             ).exists()
         )
 
+    def test_staff_can_correct_finalized_invoice_for_own_shop(self):
+        self.user.role = 'STAFF'
+        self.user.save(update_fields=['role'])
+
+        original = self.create_invoice()
+        finalize_invoice(original.id, self.user)
+
+        response = self.client.post(
+            f'/api/v1/invoices/{original.id}/correction/',
+            {
+                'reason': 'اصلاح فاکتور توسط کارمند',
+                'replacement': {
+                    'invoice_type': 'SALE',
+                    'party_id': self.party.id,
+                    'items': [{
+                        'product_id': self.product.id,
+                        'quantity': 1,
+                        'weight_grams': '5.000',
+                    }],
+                },
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+
+        original.refresh_from_db()
+        self.assertEqual(original.status, Invoice.Status.REVERSED)
+
+        corrected = Invoice.objects.get(corrects_invoice=original)
+        self.assertEqual(corrected.shop_id, self.shop.id)
+        self.assertEqual(corrected.created_by_id, self.user.id)
+        self.assertEqual(corrected.correction_reason, 'اصلاح فاکتور توسط کارمند')
+        self.assertEqual(corrected.status, Invoice.Status.DRAFT)
