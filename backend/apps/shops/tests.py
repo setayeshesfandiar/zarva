@@ -20,15 +20,27 @@ class ShopDetailAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['data']['name'], 'زروا')
 
-    def test_non_owner_cannot_patch_shop_details(self):
+    def test_non_owner_cannot_patch_shop_details_or_pricing_settings(self):
         self.user.role = 'STAFF'
         self.user.save(update_fields=['role'])
         response = self.client.patch(
-            '/api/v1/shop/', {'name': 'نباید تغییر کند'}, format='json'
+            '/api/v1/shop/',
+            {
+                'name': 'نباید تغییر کند',
+                'default_karat': 21,
+                'default_wage_percent': '7.50',
+                'default_profit_percent': '8.00',
+                'default_tax_percent': '5.00',
+            },
+            format='json',
         )
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
         self.shop.refresh_from_db()
         self.assertEqual(self.shop.name, 'زروا')
+        self.assertEqual(self.shop.default_karat, 18)
+        self.assertEqual(str(self.shop.default_wage_percent), '0.00')
+        self.assertEqual(str(self.shop.default_profit_percent), '0.00')
+        self.assertEqual(str(self.shop.default_tax_percent), '3.00')
 
     def test_patch_shop_details(self):
         response = self.client.patch(
