@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { register } from "../api/auth";
 import { ApiException } from "../api/client";
 import { messageFor } from "../api/errors";
@@ -47,7 +47,6 @@ function backendErrors(err: unknown): { fields: Record<string, string>; general:
 }
 
 export default function RegisterPage() {
-  const navigate = useNavigate();
   const [form, setForm] = useState<Record<string, string>>({
     username: "",
     password: "",
@@ -60,6 +59,7 @@ export default function RegisterPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [general, setGeneral] = useState("");
   const [loading, setLoading] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
 
   function set(name: string, value: string) {
     setForm({ ...form, [name]: value });
@@ -94,7 +94,7 @@ export default function RegisterPage() {
         phone: normalizeNumber(form.phone),
         address: form.address.trim(),
       });
-      navigate("/dashboard");
+      setSubmitted(true);
     } catch (err) {
       const be = backendErrors(err);
       setErrors(be.fields);
@@ -127,6 +127,22 @@ export default function RegisterPage() {
           noValidate
           className="w-full max-w-[520px] bg-white rounded-2xl p-9 shadow-card flex flex-col gap-[18px]"
         >
+          {submitted ? (
+            <div className="flex flex-col gap-4">
+              <h1 className="text-2xl font-bold">درخواست ثبت‌نام ثبت شد</h1>
+              <p className="text-sm leading-7 text-muted">
+                درخواست شما با موفقیت ثبت شد. حساب فروشگاه پس از بررسی و تأیید خرید توسط مدیر اصلی زروا فعال می‌شود.
+                تا پیش از فعال‌سازی مجوز امکان ورود به برنامه وجود ندارد.
+              </p>
+              <p className="text-sm">
+                نام کاربری: <b dir="ltr">{form.username.trim()}</b>
+              </p>
+              <Link to="/login" className="h-12 flex items-center justify-center rounded-xl bg-forest text-ivory text-[15px] font-medium">
+                بازگشت به صفحه ورود
+              </Link>
+            </div>
+          ) : (
+            <>
           <div>
             <h1 className="text-2xl font-bold">ثبت‌نام مالک</h1>
             <div className="mt-1.5 text-sm text-muted">
@@ -166,6 +182,8 @@ export default function RegisterPage() {
               وارد شوید
             </Link>
           </div>
+            </>
+          )}
         </form>
       </section>
     </div>
