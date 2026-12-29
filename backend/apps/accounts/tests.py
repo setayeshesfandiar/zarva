@@ -301,6 +301,32 @@ class DeviceManagementAPITests(APITestCase):
         response = self.client.get(self.me_url)
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
+    def test_staff_access_is_blocked_on_suspension_and_restored_on_reactivation(self):
+        self.user.role = 'STAFF'
+        self.user.save(update_fields=['role'])
+
+        tokens = self.login_device('staff-license-device', 'Chrome')
+        self.authenticate_access(tokens['access'])
+
+        self.shop.license_status = Shop.LicenseStatus.SUSPENDED
+        self.shop.save(update_fields=['license_status'])
+
+        suspended_response = self.client.get(self.me_url)
+        self.assertEqual(
+            suspended_response.status_code,
+            status.HTTP_401_UNAUTHORIZED
+        )
+
+        self.shop.license_status = Shop.LicenseStatus.ACTIVE
+        self.shop.save(update_fields=['license_status'])
+
+        reactivated_response = self.client.get(self.me_url)
+        self.assertEqual(
+            reactivated_response.status_code,
+            status.HTTP_200_OK,
+            reactivated_response.data
+        )
+
     def test_refresh_token_is_rejected_when_shop_license_is_suspended(self):
         tokens = self.login_device('license-refresh-device', 'Chrome')
         self.shop.license_status = Shop.LicenseStatus.SUSPENDED
