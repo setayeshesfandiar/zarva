@@ -103,11 +103,12 @@ export default function InventoryPage() {
     const escapeCell = (value: string | number) =>
       '"' + String(value).replace(/"/g, '""') + '"';
     const rows = [
-      ["شناسه", "دسته‌بندی", "وزن (گرم)", "عیار", "تاریخ ثبت", "وضعیت"],
+      ["شناسه", "دسته‌بندی", "وزن هر قطعه (گرم)", "تعداد موجود", "عیار", "تاریخ ثبت", "وضعیت"],
       ...shown.map((item) => [
         item.code,
         CATEGORY_LABEL[item.category],
         item.weight_grams,
+        item.available_quantity ?? (item.status === "AVAILABLE" ? 1 : 0),
         item.carat,
         item.created_at,
         item.status,
