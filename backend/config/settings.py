@@ -321,6 +321,10 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # ---------------------------------------------------------------------
 
 SECURE_CONTENT_TYPE_NOSNIFF = True
+
+# Trust the HTTPS scheme reported by the local Nginx reverse proxy.
+# Gunicorn must remain bound to localhost and must not be publicly reachable.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 X_FRAME_OPTIONS = "DENY"
 SECURE_REFERRER_POLICY = "same-origin"
 
