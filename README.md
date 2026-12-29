@@ -83,6 +83,10 @@ npm run lint
 
 ---
 
+## Production deployment
+
+See [Production VPS Deployment](docs/deployment/production.md) for environment configuration, Gunicorn, Nginx, HTTPS, and the pre-launch checklist.
+
 ## Documentation
 * **Phase 1 (MVP & User Stories):** `docs/phase-01-mvp-user-stories/`
 * **Phase 2 (Analysis & Design — ERD, UML, Architecture):** `docs/phase-02-system-analysis-design-/`
