@@ -204,7 +204,9 @@ class ClosingAndReportsAPITests(APITestCase):
             full_name='مشتری فروشگاه دوم',
             roles=['CUSTOMER'],
         )
-        Payment.objects.create(
+        from apps.payments.models import PartyLedgerEntry
+
+        own_payment = Payment.objects.create(
             shop=self.shop,
             party=own_party,
             direction='RECEIVED',
@@ -212,13 +214,35 @@ class ClosingAndReportsAPITests(APITestCase):
             amount_money='50.00',
             created_by=self.user,
         )
-        Payment.objects.create(
+        PartyLedgerEntry.objects.create(
+            shop=self.shop,
+            party=own_party,
+            payment=own_payment,
+            entry_type=PartyLedgerEntry.EntryType.PAYMENT,
+            component_key='MONEY',
+            direction='RECEIVED',
+            method='MONEY',
+            amount_money='50.00',
+            money_delta='-50.00',
+        )
+        other_payment = Payment.objects.create(
             shop=other_shop,
             party=other_party,
             direction='RECEIVED',
             method='MONEY',
             amount_money='500.00',
             created_by=other_owner,
+        )
+        PartyLedgerEntry.objects.create(
+            shop=other_shop,
+            party=other_party,
+            payment=other_payment,
+            entry_type=PartyLedgerEntry.EntryType.PAYMENT,
+            component_key='MONEY',
+            direction='RECEIVED',
+            method='MONEY',
+            amount_money='500.00',
+            money_delta='-500.00',
         )
 
         own_product = InventoryItem.objects.create(
