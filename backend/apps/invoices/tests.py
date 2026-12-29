@@ -1081,6 +1081,37 @@ class InvoicePreviewAPITests(InvoiceTestBase):
         self.assertEqual(totals['tax_total'], '0.00')
         self.assertEqual(totals['total_amount'], '42500000.00')
 
+    def test_purchase_custom_price_is_persisted_in_invoice_snapshot(self):
+        response = self.client.post(
+            '/api/v1/invoices/',
+            {
+                'invoice_type': 'PURCHASE',
+                'party_id': self.party.id,
+                'items': [{
+                    'item_name': 'طلای خرید توافقی',
+                    'category': 'MELTED_GOLD',
+                    'purity': 750,
+                    'quantity': 1,
+                    'weight_grams': '5.000',
+                    'purchase_price_per_gram': '8000000.00',
+                }],
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        item = response.data['data']['items'][0]
+        self.assertEqual(item['purchase_price_per_gram'], '8000000.00')
+        self.assertEqual(item['base_amount'], '40000000.00')
+        self.assertEqual(item['total_amount'], '40000000.00')
+
+        invoice = Invoice.objects.get(id=response.data['data']['id'])
+        stored_item = invoice.items.get()
+        self.assertEqual(
+            stored_item.calculation_snapshot['purchase_price_per_gram'],
+            '8000000.00',
+        )
+
     def test_preview_requires_gold_rate(self):
         GoldRate.objects.all().delete()
         response = self.client.post(
