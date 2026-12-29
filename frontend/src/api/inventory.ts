@@ -25,6 +25,7 @@ export const CATEGORY_LABEL: Record<Category, string> = {
 export interface InventoryItem {
   id: number;
   code: string;
+  name?: string;
   category: Category;
   weight_grams: string;
   carat: number;
@@ -74,15 +75,24 @@ function notFound(): ApiException {
 }
 
 // فقط Mock: خرید جدید یک قطعه به موجودی اضافه می‌کند
-export function mockAddItem(category: string, weight: string, carat: number): InventoryItem {
+export function mockAddItem(
+  name: string,
+  category: Category,
+  weight: string,
+  purity: number,
+  quantity: number
+): InventoryItem {
   const list = read();
   const nextId = Math.max(...list.map((i) => i.id)) + 1;
   const item: InventoryItem = {
     id: nextId,
     code: "ZR-" + String(nextId).padStart(4, "0"),
-    category: category as Category,
+    name,
+    category,
     weight_grams: weight,
-    carat: carat,
+    carat: Math.round((purity * 24) / 1000),
+    available_quantity: quantity,
+    available_weight_grams: (Number(weight) * quantity).toFixed(3),
     created_at: new Date().toISOString(),
     status: "AVAILABLE",
   };
@@ -92,7 +102,12 @@ export function mockAddItem(category: string, weight: string, carat: number): In
 
 // فقط Mock: فروش جدید قطعه را «فروخته‌شده» می‌کند
 export function mockMarkSold(id: number): void {
-  write(read().map((i) => (i.id === id ? { ...i, status: "SOLD" as ItemStatus } : i)));
+  write(read().map((i) => (i.id === id ? {
+    ...i,
+    status: "SOLD" as ItemStatus,
+    available_quantity: 0,
+    available_weight_grams: "0.000",
+  } : i)));
 }
 
 // شناسه‌ی QR دریافتی از API یا شناسه‌ی نمونه در Mock
@@ -241,7 +256,7 @@ export interface OpeningBalanceInput {
 
 export async function createOpeningBalance(input: OpeningBalanceInput): Promise<void> {
   if (USE_MOCK) {
-    mockAddItem(input.category, input.weight_grams, Math.round((input.purity * 24) / 1000));
+    mockAddItem(input.name, input.category, input.weight_grams, input.purity, input.quantity);
     return;
   }
   await api("/inventory/opening-balances/", {
