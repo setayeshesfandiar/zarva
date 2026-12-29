@@ -224,3 +224,31 @@ export async function listItemEvents(productId: number): Promise<ItemEvent[]> {
     }))
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
+
+
+export interface OpeningBalanceInput {
+  name: string;
+  category: Category;
+  purity: number;
+  weight_grams: string;
+  quantity: number;
+}
+
+export async function createOpeningBalance(input: OpeningBalanceInput): Promise<void> {
+  if (USE_MOCK) {
+    mockAddItem(input.category, input.weight_grams, Math.round((input.purity * 24) / 1000));
+    return;
+  }
+  await api("/inventory/opening-balances/", {
+    method: "POST",
+    body: JSON.stringify({
+      name: input.name,
+      category: input.category,
+      purity: input.purity,
+      weight_grams: input.weight_grams,
+      quantity: input.quantity,
+      ownership_type: "SHOP_OWNED",
+      description: "",
+    }),
+  });
+}
