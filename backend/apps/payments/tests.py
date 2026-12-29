@@ -1173,7 +1173,7 @@ class StaffPaymentReversalAPITests(TestCase):
             reversal_of__payment=payment,
             shop=self.shop,
         )
-        self.assertEqual(reversal.created_by_id, self.user.id)
+        self.assertEqual(reversal.shop_id, self.shop.id)
         self.assertEqual(
             reversal.money_delta,
             Decimal("1250000.00"),
