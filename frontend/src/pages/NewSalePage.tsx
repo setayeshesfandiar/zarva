@@ -382,7 +382,7 @@ export default function NewSalePage() {
               value={totals ? formatToman(totals.wage_total) : "—"}
             />
             <SummaryRow
-              label="سود"
+              label="سود محاسباتی فاکتور"
               value={totals ? formatToman(totals.profit_total) : "—"}
             />
             <SummaryRow
