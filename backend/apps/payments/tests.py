@@ -1121,3 +1121,60 @@ class PartyStatementAPITests(TestCase):
 
         entry_ids = [entry["id"] for entry in entries]
         self.assertEqual(entry_ids, sorted(entry_ids, reverse=True))
+
+
+class StaffPaymentReversalAPITests(TestCase):
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        self.shop = Shop.objects.create(name="فروشگاه تست برگشت پرداخت STAFF")
+        self.user = User.objects.create_user(
+            username="staff_payment_reversal_user",
+            password="TestPassword123!",
+            shop=self.shop,
+            role="STAFF",
+        )
+        self.party = Party.objects.create(
+            shop=self.shop,
+            full_name="مشتری تست برگشت پرداخت",
+            roles=["CUSTOMER"],
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    def test_staff_can_reverse_payment_for_own_shop(self):
+        payment, created = create_payment(
+            user=self.user,
+            validated_data={
+                "party": self.party,
+                "direction": Payment.Direction.RECEIVED,
+                "method": Payment.Method.MONEY,
+                "payment_method": Payment.PaymentMethod.CASH,
+                "amount_money": Decimal("1250000.00"),
+                "gold_weight_grams": None,
+                "gold_purity": None,
+                "tracking_code": "",
+                "notes": "",
+                "invoice": None,
+                "idempotency_key": None,
+            },
+        )
+        self.assertTrue(created)
+
+        response = self.client.post(
+            f"/api/v1/payments/{payment.id}/reverse/",
+            {"reason": "برگشت پرداخت توسط کارمند"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        reversal = PartyLedgerEntry.objects.get(
+            reversal_of__payment=payment,
+            shop=self.shop,
+        )
+        self.assertEqual(reversal.created_by_id, self.user.id)
+        self.assertEqual(
+            reversal.money_delta,
+            Decimal("1250000.00"),
+        )
