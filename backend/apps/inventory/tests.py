@@ -1,6 +1,14 @@
 
 from decimal import Decimal
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+from django.db import close_old_connections, connection
+from django.test import TransactionTestCase, skipUnlessDBFeature
+from rest_framework.test import APIClient
+
+
 from django.test import TestCase
 from django.core.exceptions import ValidationError
 
@@ -965,3 +973,78 @@ class InventoryMovementWriteProtectionTests(TestCase):
             movement.save()
         with self.assertRaises(ValidationError):
             movement.delete()
+
+
+
+@skipUnlessDBFeature('has_select_for_update')
+class ConcurrentInventoryAdjustmentTests(TransactionTestCase):
+    reset_sequences = True
+
+    def setUp(self):
+        self.shop = Shop.objects.create(name='فروشگاه اصلاح موجودی هم‌زمان')
+        self.user = User.objects.create_user(
+            username='concurrent_inventory_owner',
+            password='TestPass123!',
+            full_name='مالک تست',
+            shop=self.shop,
+            role='OWNER',
+        )
+        self.product = InventoryItem.objects.create(
+            shop=self.shop,
+            name='محصول با موجودی محدود',
+            category='NEW_GOLD',
+            purity=750,
+            weight_grams=Decimal('2.500'),
+            quantity=1,
+        )
+        InventoryMovement.objects.create(
+            shop=self.shop,
+            product=self.product,
+            movement_type='OPENING_BALANCE',
+            quantity_change=1,
+            weight_change_grams=Decimal('2.500'),
+            created_by=self.user,
+        )
+
+    def _adjust(self, barrier):
+        close_old_connections()
+        try:
+            user = User.objects.get(pk=self.user.pk)
+            client = APIClient()
+            client.force_authenticate(user=user)
+            barrier.wait(timeout=10)
+            response = client.post(
+                '/api/v1/inventory/adjustments/',
+                {
+                    'product_id': self.product.pk,
+                    'quantity_change': -1,
+                    'weight_change_grams': '-2.500',
+                    'reason': 'تست اصلاح هم‌زمان',
+                },
+                format='json',
+            )
+            return response.status_code
+        finally:
+            connection.close()
+
+    def test_concurrent_adjustments_cannot_make_stock_negative(self):
+        barrier = Barrier(2)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [
+                executor.submit(self._adjust, barrier)
+                for _ in range(2)
+            ]
+            results = sorted(future.result(timeout=30) for future in futures)
+
+        self.assertEqual(
+            results,
+            [status.HTTP_201_CREATED, status.HTTP_409_CONFLICT],
+        )
+        self.assertEqual(
+            InventoryMovement.objects.filter(
+                shop=self.shop,
+                product=self.product,
+                movement_type='ADJUSTMENT',
+            ).count(),
+            1,
+        )
