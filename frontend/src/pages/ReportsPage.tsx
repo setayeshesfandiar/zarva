@@ -275,7 +275,7 @@ export default function ReportsPage() {
                 <th className="px-3 py-2.5 font-medium">تاریخ</th>
                 <th className="px-3 py-2.5 font-medium">خرید</th>
                 <th className="px-3 py-2.5 font-medium">فروش</th>
-                <th className="px-3 py-2.5 font-medium">گردش ریالی</th>
+                <th className="px-3 py-2.5 font-medium">خالص معاملات</th>
                 <th className="px-3 py-2.5 font-medium">گردش طلایی</th>
                 <th className="px-3 py-2.5 font-medium">وضعیت روز</th>
               </tr>
