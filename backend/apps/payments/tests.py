@@ -1178,3 +1178,73 @@ class StaffPaymentReversalAPITests(TestCase):
             reversal.money_delta,
             Decimal("1250000.00"),
         )
+
+
+class PaymentAPICrossShopIsolationTests(TestCase):
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        self.shop = Shop.objects.create(name="فروشگاه اصلی پرداخت")
+        self.other_shop = Shop.objects.create(name="فروشگاه دیگر پرداخت")
+        self.user = User.objects.create_user(
+            username="payment_isolation_owner",
+            password="TestPassword123!",
+            shop=self.shop,
+            role="OWNER",
+        )
+        self.other_user = User.objects.create_user(
+            username="payment_isolation_other_owner",
+            password="TestPassword123!",
+            shop=self.other_shop,
+            role="OWNER",
+        )
+        self.party = Party.objects.create(
+            shop=self.shop,
+            full_name="مشتری فروشگاه اصلی",
+            roles=["CUSTOMER"],
+        )
+        self.payment, created = create_payment(
+            user=self.user,
+            validated_data={
+                "party": self.party,
+                "direction": Payment.Direction.RECEIVED,
+                "method": Payment.Method.MONEY,
+                "payment_method": Payment.PaymentMethod.CASH,
+                "amount_money": Decimal("1750000.00"),
+                "gold_weight_grams": None,
+                "gold_purity": None,
+                "tracking_code": "",
+                "notes": "",
+                "invoice": None,
+                "idempotency_key": None,
+            },
+        )
+        self.assertTrue(created)
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.other_user)
+
+    def test_other_shop_cannot_view_payment(self):
+        response = self.client.get(
+            f"/api/v1/payments/{self.payment.id}/"
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_other_shop_cannot_reverse_payment(self):
+        response = self.client.post(
+            f"/api/v1/payments/{self.payment.id}/reverse/",
+            {"reason": "تلاش برای برگشت پرداخت فروشگاه دیگر"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(
+            PartyLedgerEntry.objects.filter(
+                reversal_of__payment=self.payment,
+                shop=self.shop,
+            ).exists()
+        )
+        self.payment.refresh_from_db()
+        self.assertEqual(self.payment.shop_id, self.shop.id)
+
