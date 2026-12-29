@@ -263,6 +263,78 @@ class ClosingAndReportsAPITests(APITestCase):
         self.assertEqual(data['inventory_movements']['quantity_delta'], 2)
         self.assertEqual(data['inventory_movements']['weight_delta_grams'], '1.250')
 
+
+    def _create_received_payment_with_reversal(self, amount='50.00'):
+        from apps.parties.models import Party
+        from apps.payments.models import Payment, PartyLedgerEntry
+
+        party = Party.objects.create(
+            shop=self.shop,
+            full_name='مشتری برگشت پرداخت',
+            roles=['CUSTOMER'],
+        )
+        payment = Payment.objects.create(
+            shop=self.shop,
+            party=party,
+            direction=Payment.Direction.RECEIVED,
+            method=Payment.Method.MONEY,
+            amount_money=amount,
+            created_by=self.user,
+        )
+        original = PartyLedgerEntry.objects.create(
+            shop=self.shop,
+            party=party,
+            payment=payment,
+            entry_type=PartyLedgerEntry.EntryType.PAYMENT,
+            component_key='MONEY',
+            direction=Payment.Direction.RECEIVED,
+            method=Payment.Method.MONEY,
+            amount_money=amount,
+            money_delta='-' + amount,
+        )
+        PartyLedgerEntry.objects.create(
+            shop=self.shop,
+            party=party,
+            entry_type=PartyLedgerEntry.EntryType.REVERSAL,
+            component_key='MONEY',
+            direction=Payment.Direction.RECEIVED,
+            method=Payment.Method.MONEY,
+            amount_money=amount,
+            money_delta=amount,
+            reversal_of=original,
+            description='برگشت آزمایشی پرداخت',
+        )
+
+    def test_reports_net_out_reversed_payments(self):
+        today = timezone.localdate()
+        self._create_received_payment_with_reversal()
+
+        response = self.client.get(
+            f'/api/v1/reports/?date_from={today.isoformat()}&date_to={today.isoformat()}'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['data']['payments']['count'], 1)
+        self.assertEqual(
+            response.data['data']['payments']['money_received'],
+            '0.00',
+        )
+
+    def test_daily_closing_summary_net_out_reversed_payments(self):
+        self._create_received_payment_with_reversal()
+
+        response = self.client.post(
+            '/api/v1/day-closing/',
+            {},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(
+            response.data['data']['summary']['payments']['money_received'],
+            '0.00',
+        )
+
 @skipUnlessDBFeature('has_select_for_update')
 class ConcurrentDayClosingTests(TransactionTestCase):
     reset_sequences = True
