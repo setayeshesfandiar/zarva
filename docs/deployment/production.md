@@ -116,7 +116,7 @@ pg_restore --list /var/backups/zarva/zarva-YYYYMMDD-HHMMSS.dump
 A successful listing is only an archive-integrity check; it is not a restore test. Perform a restore drill into a separate, empty test database. Never test restore by overwriting the live database:
 
 ```bash
-createdb -h 127.0.0.1 -U postgres zarva_restore_test
+createdb -h 127.0.0.1 -U postgres -O zarva_user zarva_restore_test
 pg_restore --no-owner --role=zarva_user -h 127.0.0.1 \
   -U postgres -d zarva_restore_test \
   /var/backups/zarva/zarva-YYYYMMDD-HHMMSS.dump
