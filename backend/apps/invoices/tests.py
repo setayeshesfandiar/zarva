@@ -668,6 +668,76 @@ class InvoiceSettlementIntegrationTests(InvoiceTestBase):
         self.assertTrue(created)
         return payment
 
+    def test_purchase_sale_payment_and_reversal_complete_lifecycle(self):
+        purchase = self.create_invoice(
+            invoice_type=Invoice.InvoiceType.PURCHASE,
+            opening_quantity=0,
+            opening_weight='0.000',
+            invoice_number='LIFECYCLE-PURCHASE-001',
+        )
+        finalize_invoice(purchase.id, self.user)
+
+        quantity_after_purchase, weight_after_purchase = self.inventory_totals()
+        self.assertEqual(quantity_after_purchase, 1)
+        self.assertEqual(weight_after_purchase, Decimal('5.000'))
+
+        sale = self.create_invoice(
+            invoice_type=Invoice.InvoiceType.SALE,
+            opening_quantity=0,
+            opening_weight='0.000',
+            invoice_number='LIFECYCLE-SALE-001',
+        )
+        finalize_invoice(sale.id, self.user)
+
+        quantity_after_sale, weight_after_sale = self.inventory_totals()
+        self.assertEqual(quantity_after_sale, 0)
+        self.assertEqual(weight_after_sale, Decimal('0.000'))
+
+        payment = self.create_linked_payment(
+            sale,
+            amount_money=Decimal('50248175.00'),
+        )
+        self.assertEqual(
+            get_invoice_settlement(sale)['settlement_status'],
+            'PAID',
+        )
+
+        reverse_payment(
+            payment_id=payment.id,
+            user=self.user,
+            reason='برگشت پرداخت در تست چرخه کامل',
+        )
+        self.assertEqual(
+            get_invoice_settlement(sale)['settlement_status'],
+            'UNPAID',
+        )
+
+        reversed_sale = reverse_invoice(
+            sale.id,
+            self.user,
+            reason='ابطال فروش در تست چرخه کامل',
+        )
+        self.assertEqual(reversed_sale.status, Invoice.Status.REVERSED)
+
+        final_quantity, final_weight = self.inventory_totals()
+        self.assertEqual(final_quantity, 1)
+        self.assertEqual(final_weight, Decimal('5.000'))
+
+        self.assertEqual(
+            PartyLedgerEntry.objects.filter(
+                invoice=sale,
+                entry_type=PartyLedgerEntry.EntryType.REVERSAL,
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            PartyLedgerEntry.objects.filter(
+                payment=payment,
+                entry_type=PartyLedgerEntry.EntryType.REVERSAL,
+            ).count(),
+            1,
+        )
+
     def test_partial_money_payment_updates_settlement(self):
         invoice = self.create_invoice()
         finalize_invoice(invoice.id, self.user)
