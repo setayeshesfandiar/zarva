@@ -94,6 +94,49 @@ Configure HTTPS and redirect HTTP to HTTPS. The HTTPS virtual host should:
 
 Only enable HSTS after HTTPS is working correctly for every relevant hostname. The Django production settings currently enable HSTS with subdomains and preload by default; verify that all subdomains are HTTPS-ready before deployment.
 
+## PostgreSQL backup and restore drill
+
+Use PostgreSQL's custom archive format. Run these commands as an administrator or a restricted backup account; do not put database passwords in shell history or committed scripts. Prefer a protected `~/.pgpass` file (mode `0600`) or the server's secret manager.
+
+Create a timestamped backup:
+
+```bash
+install -d -m 0700 /var/backups/zarva
+umask 077
+pg_dump -Fc -h 127.0.0.1 -U zarva_user -d zarva_db \
+  -f "/var/backups/zarva/zarva-$(date +%Y%m%d-%H%M%S).dump"
+```
+
+Check that the archive can be read:
+
+```bash
+pg_restore --list /var/backups/zarva/zarva-YYYYMMDD-HHMMSS.dump
+```
+
+A successful listing is only an archive-integrity check; it is not a restore test. Perform a restore drill into a separate, empty test database. Never test restore by overwriting the live database:
+
+```bash
+createdb -h 127.0.0.1 -U postgres zarva_restore_test
+pg_restore --no-owner --role=zarva_user -h 127.0.0.1 \
+  -U postgres -d zarva_restore_test \
+  /var/backups/zarva/zarva-YYYYMMDD-HHMMSS.dump
+```
+
+Then verify the restored database with Django's checks and application-level smoke tests using a staging configuration that points only to `zarva_restore_test`:
+
+```bash
+python manage.py check
+python manage.py showmigrations --plan
+```
+
+Confirm expected shops, users, invoices, payments, inventory movements, and daily closings are present before considering the drill successful. Drop the test database only after verification:
+
+```bash
+dropdb -h 127.0.0.1 -U postgres zarva_restore_test
+```
+
+Keep backups encrypted at rest, restrict access, copy them off the VPS, and define a retention policy. If user-uploaded media is enabled, back up and restore the media directory separately; a PostgreSQL dump does not contain uploaded files. Record the backup timestamp, archive size, restore duration, and verification outcome. Repeat restore drills periodically.
+
 ## First deployment checklist
 
 - [ ] DNS for the domain points to the VPS.
