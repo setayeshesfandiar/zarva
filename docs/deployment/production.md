@@ -32,7 +32,7 @@ CORS_ALLOWED_ORIGINS=https://zarvaa.ir,https://www.zarvaa.ir
 CSRF_TRUSTED_ORIGINS=https://zarvaa.ir,https://www.zarvaa.ir
 ```
 
-Use the actual frontend origins and hostnames. If the frontend and API are deployed on different sites, configure `AUTH_COOKIE_SAMESITE=None`, `AUTH_COOKIE_SECURE=True`, and the appropriate shared cookie domain only after confirming the domain topology. Do not use wildcard CORS origins with credentials.
+Use the actual frontend origins and hostnames. Production does not trust localhost origins by default: set `CORS_ALLOWED_ORIGINS` and `CSRF_TRUSTED_ORIGINS` explicitly when the frontend is cross-origin; for a same-origin deployment, they may remain unset. If the frontend and API are deployed on different sites, configure `AUTH_COOKIE_SAMESITE=None`, `AUTH_COOKIE_SECURE=True`, and the appropriate shared cookie domain only after confirming the domain topology. Do not use wildcard CORS origins with credentials.
 
 Generate a secret key, for example:
 
