@@ -733,7 +733,8 @@ class InvoiceSettlementIntegrationTests(InvoiceTestBase):
         )
         self.assertEqual(
             PartyLedgerEntry.objects.filter(
-                payment=payment,
+                reversal_of__payment=payment,
+                reversal_of__entry_type=PartyLedgerEntry.EntryType.PAYMENT,
                 entry_type=PartyLedgerEntry.EntryType.REVERSAL,
             ).count(),
             1,
