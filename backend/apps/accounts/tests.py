@@ -1,5 +1,7 @@
 
+from django.conf import settings
 from django.core.cache import cache
+from django.test import override_settings
 from rest_framework.test import APIClient, APITestCase
 from rest_framework import status
 
@@ -735,4 +737,61 @@ class StaffManagementAPITests(APITestCase):
         self.assertEqual(
             User.objects.filter(username='new_staff_member').count(),
             1,
+        )
+
+
+
+@override_settings(
+    REST_FRAMEWORK={
+        **settings.REST_FRAMEWORK,
+        'DEFAULT_THROTTLE_RATES': {
+            **settings.REST_FRAMEWORK['DEFAULT_THROTTLE_RATES'],
+            'login': '2/min',
+            'register': '2/min',
+            'refresh': '2/min',
+        },
+    }
+)
+class AuthenticationThrottleAPITests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient(enforce_csrf_checks=True)
+        csrf_response = self.client.get('/api/v1/auth/csrf/')
+        self.client.defaults['HTTP_X_CSRFTOKEN'] = (
+            csrf_response.data['data']['csrfToken']
+        )
+
+    def assert_endpoint_is_throttled(self, url, payload):
+        first = self.client.post(url, payload, format='json')
+        second = self.client.post(url, payload, format='json')
+        third = self.client.post(url, payload, format='json')
+
+        self.assertNotEqual(first.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+        self.assertNotEqual(second.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+        self.assertEqual(
+            third.status_code,
+            status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+
+    def test_login_endpoint_enforces_scoped_rate_limit(self):
+        self.assert_endpoint_is_throttled(
+            '/api/v1/auth/login/',
+            {
+                'username': 'throttle-test-user',
+                'password': 'WrongPassword!2026',
+                'device_id': 'throttle-test-device',
+                'device_name': 'Test Browser',
+            },
+        )
+
+    def test_registration_endpoint_enforces_scoped_rate_limit(self):
+        self.assert_endpoint_is_throttled(
+            '/api/v1/auth/register/',
+            {},
+        )
+
+    def test_refresh_endpoint_enforces_scoped_rate_limit(self):
+        self.assert_endpoint_is_throttled(
+            '/api/v1/auth/refresh/',
+            {},
         )
