@@ -335,6 +335,11 @@ class ClosingAndReportsAPITests(APITestCase):
         self.assertEqual(data['inventory_movements']['count'], 1)
         self.assertEqual(data['inventory_movements']['quantity_delta'], 2)
         self.assertEqual(data['inventory_movements']['weight_delta_grams'], '1.250')
+        self.assertEqual(data['inventory']['active_products'], 1)
+        self.assertEqual(
+            sum(row['count'] for row in data['inventory']['by_category']),
+            1,
+        )
 
 
     def _create_received_payment_with_reversal(self, amount='50.00'):
