@@ -88,6 +88,7 @@ Configure HTTPS and redirect HTTP to HTTPS. The HTTPS virtual host should:
 - Proxy `/api/` to `http://127.0.0.1:8000`.
 - Proxy `/admin/` to Gunicorn as well.
 - Serve Django static files from `backend/staticfiles/` at `/static/`.
+- Do not expose the uploaded-media directory as a public Nginx location. Payment receipt images are retrieved through an authenticated, shop-scoped API endpoint.
 - Forward the original `Host`, `X-Forwarded-For`, and `X-Forwarded-Proto` headers.
 - Set a reasonable request body limit and timeouts.
 - Never expose PostgreSQL or Gunicorn directly to the public internet.
@@ -135,7 +136,7 @@ Confirm expected shops, users, invoices, payments, inventory movements, and dail
 dropdb -h 127.0.0.1 -U postgres zarva_restore_test
 ```
 
-Keep backups encrypted at rest, restrict access, copy them off the VPS, and define a retention policy. If user-uploaded media is enabled, back up and restore the media directory separately; a PostgreSQL dump does not contain uploaded files. Record the backup timestamp, archive size, restore duration, and verification outcome. Repeat restore drills periodically.
+Keep backups encrypted at rest, restrict access, copy them off the VPS, and define a retention policy. If user-uploaded media is enabled, back up and restore the `backend/media/` directory separately; a PostgreSQL dump does not contain uploaded files. Keep this directory private: payment receipt images must remain accessible only through the authenticated, shop-scoped receipt endpoint. Record the backup timestamp, archive size, restore duration, and verification outcome. Repeat restore drills periodically.
 
 ## First deployment checklist
 
