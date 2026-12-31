@@ -253,3 +253,70 @@ class PaymentReverseSerializer(serializers.Serializer):
         allow_blank=False,
         trim_whitespace=True
     )
+
+
+from .models import BankCard, DepositSubmission
+
+
+class BankCardSerializer(serializers.ModelSerializer):
+    masked_number = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = BankCard
+        fields = ['id', 'bank_name', 'cardholder_name', 'card_number', 'masked_number', 'is_default', 'is_active', 'created_at']
+        read_only_fields = ['id', 'masked_number', 'created_at']
+
+    def validate_card_number(self, value):
+        digits = ''.join(ch for ch in value if ch.isdigit())
+        if len(digits) != 16:
+            raise serializers.ValidationError('شماره کارت باید ۱۶ رقم باشد.')
+        return digits
+
+    def validate(self, attrs):
+        request = self.context['request']
+        if request.user.role != 'OWNER':
+            raise serializers.ValidationError('فقط مالک فروشگاه می‌تواند کارت‌ها را مدیریت کند.')
+        return attrs
+
+
+class DepositSubmissionCreateSerializer(serializers.Serializer):
+    party_id = serializers.IntegerField()
+    bank_card_id = serializers.IntegerField()
+    amount = serializers.DecimalField(max_digits=18, decimal_places=2, min_value=1)
+    tracking_code = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    notes = serializers.CharField(required=False, allow_blank=True)
+    receipt_image = serializers.ImageField(required=False, allow_null=True)
+
+    def validate(self, attrs):
+        from apps.parties.models import Party
+        shop_id = self.context['request'].user.shop_id
+        party = Party.objects.filter(pk=attrs['party_id'], shop_id=shop_id, is_active=True).first()
+        card = BankCard.objects.filter(pk=attrs['bank_card_id'], shop_id=shop_id, is_active=True).first()
+        if not party:
+            raise serializers.ValidationError({'party_id': 'طرف حساب معتبر نیست.'})
+        if not card:
+            raise serializers.ValidationError({'bank_card_id': 'کارت فعال این فروشگاه پیدا نشد.'})
+        attrs['party'] = party
+        attrs['bank_card'] = card
+        return attrs
+
+
+class DepositSubmissionOutputSerializer(serializers.ModelSerializer):
+    party_name = serializers.CharField(source='party.full_name', read_only=True)
+    bank_name = serializers.CharField(source='bank_card.bank_name', read_only=True)
+    cardholder_name = serializers.CharField(source='bank_card.cardholder_name', read_only=True)
+    masked_card_number = serializers.CharField(source='bank_card.masked_number', read_only=True)
+    submitted_by_name = serializers.CharField(source='submitted_by.full_name', read_only=True)
+    receipt_image_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DepositSubmission
+        fields = ['id', 'party', 'party_name', 'bank_card', 'bank_name', 'cardholder_name', 'masked_card_number', 'amount', 'tracking_code', 'notes', 'receipt_image_url', 'status', 'submitted_by', 'submitted_by_name', 'reviewed_by', 'reviewed_at', 'rejection_reason', 'payment', 'created_at']
+        read_only_fields = fields
+
+    def get_receipt_image_url(self, obj):
+        if not obj.receipt_image:
+            return None
+        request = self.context.get('request')
+        url = obj.receipt_image.url
+        return request.build_absolute_uri(url) if request else url
