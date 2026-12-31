@@ -611,8 +611,9 @@ class DepositSubmissionReviewView(APIView):
             if action == 'approve':
                 if not submission.bank_card.is_active:
                     return Response({'error': 'کارت مقصد غیرفعال شده است و امکان تأیید وجود ندارد.'}, status=status.HTTP_409_CONFLICT)
-                payment, created = create_payment(
-                    user=request.user,
+                try:
+                    payment, created = create_payment(
+                        user=request.user,
                     validated_data={
                         'party': submission.party,
                         'invoice': None,
@@ -625,8 +626,13 @@ class DepositSubmissionReviewView(APIView):
                         'tracking_code': submission.tracking_code,
                         'notes': submission.notes,
                         'idempotency_key': f'deposit-approval-{submission.pk}',
-                    },
-                )
+                        },
+                    )
+                except Exception as exc:
+                    from django.core.exceptions import ValidationError
+                    if isinstance(exc, ValidationError):
+                        return Response({'error': {'message': str(exc)}}, status=status.HTTP_409_CONFLICT)
+                    raise
                 payment.bank_card = submission.bank_card
                 payment.save(update_fields=['bank_card'])
                 submission.payment = payment
