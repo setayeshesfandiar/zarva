@@ -15,6 +15,7 @@ urlpatterns = [
     path('bank-cards/', BankCardListCreateView.as_view()),
     path('bank-cards/<int:card_id>/', BankCardDetailView.as_view()),
     path('deposit-submissions/', DepositSubmissionListCreateView.as_view()),
+    path('deposit-submissions/<int:submission_id>/receipt/', DepositReceiptView.as_view()),
     path('deposit-submissions/<int:submission_id>/review/', DepositSubmissionReviewView.as_view()),
     path('payments/', PaymentListCreateView.as_view()),
 
