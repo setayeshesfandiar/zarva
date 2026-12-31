@@ -193,6 +193,7 @@ class PaymentOutputSerializer(serializers.ModelSerializer):
             'gold_purity',
             'tracking_code',
             'notes',
+            'bank_card',
             'created_at',
         ]
         read_only_fields = fields
@@ -260,11 +261,16 @@ from .models import BankCard, DepositSubmission
 
 class BankCardSerializer(serializers.ModelSerializer):
     masked_number = serializers.CharField(read_only=True)
+    card_number = serializers.SerializerMethodField()
 
     class Meta:
         model = BankCard
         fields = ['id', 'bank_name', 'cardholder_name', 'card_number', 'masked_number', 'is_default', 'is_active', 'created_at']
         read_only_fields = ['id', 'masked_number', 'created_at']
+
+    def get_card_number(self, obj):
+        request = self.context.get('request')
+        return obj.card_number if request and request.user.role == 'OWNER' else obj.masked_number
 
     def validate_card_number(self, value):
         digits = ''.join(ch for ch in value if ch.isdigit())
