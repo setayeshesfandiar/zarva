@@ -299,7 +299,7 @@ export default function PaymentsPage() {
         )}
 
         {payments.length > 0 && (
-          <table className="w-full min-w-[560px] border-collapse text-sm">
+          <table className="w-full min-w-[680px] border-collapse text-sm">
             <thead>
               <tr className="bg-ivory text-muted text-[13px] text-right">
                 <th className="px-3 py-2.5 font-medium">شماره</th>
@@ -307,6 +307,7 @@ export default function PaymentsPage() {
                 <th className="px-3 py-2.5 font-medium">شخص</th>
                 <th className="px-3 py-2.5 font-medium">مبلغ (تومان)</th>
                 <th className="px-3 py-2.5 font-medium">روش</th>
+                <th className="px-3 py-2.5 font-medium">کارت مقصد</th>
                 <th className="px-3 py-2.5 font-medium">ساعت</th>
               </tr>
             </thead>
@@ -322,6 +323,7 @@ export default function PaymentsPage() {
                   <td className="px-3 py-3.5">{p.party_name}</td>
                   <td className="px-3 py-3.5">{formatToman(p.amount_toman)}</td>
                   <td className="px-3 py-3.5">{methodLabel(p.method)}</td>
+                  <td className="px-3 py-3.5">{p.bank_card_bank_name ? `${p.bank_card_bank_name} ${p.bank_card_masked_number ?? ""}` : "—"}</td>
                   <td className="px-3 py-3.5">{formatTime(p.created_at)}</td>
                 </tr>
               ))}
