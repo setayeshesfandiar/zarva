@@ -408,6 +408,67 @@ class ClosingAndReportsAPITests(APITestCase):
             '0.00',
         )
 
+
+    def test_reports_and_daily_closing_net_out_reversed_paid_payments(self):
+        from apps.parties.models import Party
+        from apps.payments.models import Payment
+        from apps.payments.services import create_payment, reverse_payment
+
+        party = Party.objects.create(
+            shop=self.shop,
+            full_name='تأمین‌کننده پرداخت برگشتی',
+            roles=['SUPPLIER'],
+        )
+        payment, created = create_payment(
+            user=self.user,
+            validated_data={
+                'party': party,
+                'invoice': None,
+                'direction': Payment.Direction.PAID,
+                'method': Payment.Method.MONEY,
+                'amount_money': '750.00',
+                'gold_weight_grams': None,
+                'gold_purity': None,
+                'tracking_code': '',
+                'notes': 'پرداخت آزمایشی',
+                'idempotency_key': None,
+            },
+        )
+        self.assertTrue(created)
+        reverse_payment(
+            payment_id=payment.id,
+            user=self.user,
+            reason='برگشت پرداخت آزمایشی',
+        )
+
+        today = timezone.localdate()
+        report = self.client.get(
+            f'/api/v1/reports/?date_from={today.isoformat()}&date_to={today.isoformat()}'
+        )
+        closing = self.client.post('/api/v1/day-closing/', {}, format='json')
+
+        self.assertEqual(report.status_code, status.HTTP_200_OK)
+        self.assertEqual(report.data['data']['payments']['count'], 1)
+        self.assertEqual(report.data['data']['payments']['money_paid'], '0.00')
+        self.assertEqual(closing.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(
+            closing.data['data']['summary']['payments']['money_paid'],
+            '0.00',
+        )
+
+    def test_reports_reject_invalid_or_reversed_date_ranges(self):
+        today = timezone.localdate()
+        invalid = self.client.get('/api/v1/reports/?date_from=not-a-date')
+        reversed_range = self.client.get(
+            f'/api/v1/reports/?date_from={today.isoformat()}&date_to={(today - timezone.timedelta(days=1)).isoformat()}'
+        )
+
+        self.assertEqual(invalid.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(invalid.data['error']['code'], 'INVALID_DATE_RANGE')
+        self.assertEqual(reversed_range.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(reversed_range.data['error']['code'], 'INVALID_DATE_RANGE')
+
+
 @skipUnlessDBFeature('has_select_for_update')
 class ConcurrentDayClosingTests(TransactionTestCase):
     reset_sequences = True
