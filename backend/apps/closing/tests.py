@@ -457,10 +457,12 @@ class ClosingAndReportsAPITests(APITestCase):
         )
 
     def test_reports_reject_invalid_or_reversed_date_ranges(self):
+        from datetime import timedelta
+
         today = timezone.localdate()
         invalid = self.client.get('/api/v1/reports/?date_from=not-a-date')
         reversed_range = self.client.get(
-            f'/api/v1/reports/?date_from={today.isoformat()}&date_to={(today - timezone.timedelta(days=1)).isoformat()}'
+            f'/api/v1/reports/?date_from={today.isoformat()}&date_to={(today - timedelta(days=1)).isoformat()}'
         )
 
         self.assertEqual(invalid.status_code, status.HTTP_400_BAD_REQUEST)
