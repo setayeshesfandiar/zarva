@@ -29,7 +29,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddIndex(
             model_name='bankcard',
-            index=models.Index(fields=['shop', 'is_active'], name='payments_ba_shop_id_9dce6b_idx'),
+            index=models.Index(fields=['shop', 'is_active'], name='pay_bank_shop_active_idx'),
         ),
         migrations.AddField(
             model_name='payment',
@@ -59,6 +59,6 @@ class Migration(migrations.Migration):
         ),
         migrations.AddIndex(
             model_name='depositsubmission',
-            index=models.Index(fields=['shop', 'status', 'created_at'], name='payments_de_shop_id_bf53c2_idx'),
+            index=models.Index(fields=['shop', 'status', 'created_at'], name='pay_dep_shop_status_idx'),
         ),
     ]
