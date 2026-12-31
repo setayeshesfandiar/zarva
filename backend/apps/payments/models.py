@@ -92,6 +92,11 @@ class Payment(models.Model):
         blank=True
     )
 
+    bank_card = models.ForeignKey(
+        'payments.BankCard', on_delete=models.PROTECT,
+        related_name='payments', null=True, blank=True,
+    )
+
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -380,3 +385,53 @@ class PartyLedgerEntry(models.Model):
             f'{self.party.full_name} - '
             f'{self.entry_type} - {self.component_key}'
         )
+
+
+class BankCard(models.Model):
+    """Bank destination card owned by one shop."""
+    shop = models.ForeignKey('shops.Shop', on_delete=models.PROTECT, related_name='bank_cards')
+    bank_name = models.CharField(max_length=80)
+    cardholder_name = models.CharField(max_length=150)
+    card_number = models.CharField(max_length=19)
+    is_default = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='created_bank_cards')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-is_default', 'bank_name', 'id']
+        indexes = [models.Index(fields=['shop', 'is_active'])]
+
+    @property
+    def masked_number(self):
+        digits = ''.join(ch for ch in self.card_number if ch.isdigit())
+        return f'**** **** **** {digits[-4:]}' if len(digits) >= 4 else '****'
+
+
+class DepositSubmission(models.Model):
+    class Status(models.TextChoices):
+        PENDING = 'PENDING', 'در انتظار تأیید'
+        APPROVED = 'APPROVED', 'تأیید شده'
+        REJECTED = 'REJECTED', 'رد شده'
+
+    shop = models.ForeignKey('shops.Shop', on_delete=models.PROTECT, related_name='deposit_submissions')
+    party = models.ForeignKey('parties.Party', on_delete=models.PROTECT, related_name='deposit_submissions')
+    bank_card = models.ForeignKey(BankCard, on_delete=models.PROTECT, related_name='deposit_submissions')
+    amount = models.DecimalField(max_digits=18, decimal_places=2)
+    tracking_code = models.CharField(max_length=100, blank=True, default='')
+    notes = models.TextField(blank=True, default='')
+    receipt_image = models.ImageField(upload_to='payment_receipts/%Y/%m/', null=True, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    submitted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='submitted_deposits')
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='reviewed_deposits', null=True, blank=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    rejection_reason = models.CharField(max_length=255, blank=True, default='')
+    payment = models.OneToOneField(Payment, on_delete=models.PROTECT, related_name='deposit_submission', null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [models.Index(fields=['shop', 'status', 'created_at'])]
+
+    def __str__(self):
+        return f'Deposit {self.pk} - {self.status}'
