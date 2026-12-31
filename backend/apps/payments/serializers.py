@@ -271,9 +271,6 @@ class BankCardSerializer(serializers.ModelSerializer):
         fields = ['id', 'bank_name', 'cardholder_name', 'card_number', 'masked_number', 'is_default', 'is_active', 'created_at']
         read_only_fields = ['id', 'masked_number', 'created_at']
 
-    def get_card_number(self, obj):
-        request = self.context.get('request')
-        return obj.card_number if request and request.user.role == 'OWNER' else obj.masked_number
 
     def validate_card_number(self, value):
         digits = ''.join(ch for ch in value if ch.isdigit())
@@ -297,6 +294,11 @@ class DepositSubmissionCreateSerializer(serializers.Serializer):
     tracking_code = serializers.CharField(required=False, allow_blank=True, max_length=100)
     notes = serializers.CharField(required=False, allow_blank=True)
     receipt_image = serializers.ImageField(required=False, allow_null=True)
+
+    def validate_receipt_image(self, value):
+        if value and value.size > 5 * 1024 * 1024:
+            raise serializers.ValidationError('حجم تصویر فیش نباید بیشتر از ۵ مگابایت باشد.')
+        return value
 
     def validate(self, attrs):
         from apps.parties.models import Party
@@ -329,5 +331,6 @@ class DepositSubmissionOutputSerializer(serializers.ModelSerializer):
         if not obj.receipt_image:
             return None
         request = self.context.get('request')
-        url = obj.receipt_image.url
-        return request.build_absolute_uri(url) if request else url
+        if not request:
+            return None
+        return request.build_absolute_uri(f'/api/v1/deposit-submissions/{obj.pk}/receipt/')
