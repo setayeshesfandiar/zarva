@@ -342,3 +342,6 @@ if not DEBUG:
     )
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
+
+# Uploaded receipts are served only through authenticated shop-scoped API views.
+MEDIA_ROOT = BASE_DIR / "media"
