@@ -18,6 +18,8 @@ export interface Payment {
   party_name: string;
   amount_toman: string;
   method?: Method;
+  bank_card_bank_name?: string | null;
+  bank_card_masked_number?: string | null;
   created_at: string;
 }
 
@@ -64,6 +66,8 @@ interface PaymentApi {
   method: "MONEY" | "GOLD";
   payment_method: Method | null;
   amount_money: string | null;
+  bank_card_bank_name?: string | null;
+  bank_card_masked_number?: string | null;
   created_at: string;
 }
 
@@ -76,6 +80,8 @@ function fromApi(p: PaymentApi): Payment {
     party_name: p.party_name,
     amount_toman: p.amount_money ?? "0",
     method: p.payment_method ?? undefined,
+    bank_card_bank_name: p.bank_card_bank_name,
+    bank_card_masked_number: p.bank_card_masked_number,
     created_at: p.created_at,
   };
 }
