@@ -71,6 +71,18 @@ export default function PaymentsPage() {
   }, []);
 
   useEffect(() => {
+    getMe().then((user) => setUserRole(user.role)).catch(() => undefined);
+    listBankCards()
+      .then((items) => {
+        setBankCards(items);
+        const preferred = items.find((item) => item.is_default && item.is_active) ?? items.find((item) => item.is_active);
+        if (preferred) setSelectedBankCard(String(preferred.id));
+      })
+      .catch((e) => setLoadError(messageFor(e)));
+    listDepositSubmissions().then(setDeposits).catch((e) => setLoadError(messageFor(e)));
+  }, []);
+
+  useEffect(() => {
     listTodayPayments()
       .then(setPayments)
       .catch((e) => setLoadError(messageFor(e)))
@@ -107,24 +119,42 @@ export default function PaymentsPage() {
 
     setSaving(true);
     try {
-      await createPayment({
-        direction: direction,
-        partyId: party.id,
-        partyName: party.full_name,
-        amount: a,
-        method: method,
-        idempotencyKey: keyRef.current,
-      });
-      const verb = direction === "RECEIVED" ? "دریافت " : "پرداخت ";
-      const prep = direction === "RECEIVED" ? " از " : " به ";
-      setNotice(verb + formatToman(a) + " تومان" + prep + party.full_name + " ثبت شد.");\n      }
+      if (direction === "RECEIVED" && method === "BANK_TRANSFER") {
+        if (!selectedBankCard) {
+          setServerError("کارت مقصد را انتخاب کنید.");
+          return;
+        }
+        await createDepositSubmission({
+          partyId: party.id,
+          bankCardId: Number(selectedBankCard),
+          amount: a,
+          trackingCode,
+          notes: depositNotes,
+          receipt,
+        });
+        setNotice("واریزی ثبت شد و برای تأیید مالک در انتظار بررسی قرار گرفت.");
+        setTrackingCode("");
+        setDepositNotes("");
+        setReceipt(null);
+        listDepositSubmissions().then(setDeposits).catch(() => undefined);
+      } else {
+        await createPayment({
+          direction,
+          partyId: party.id,
+          partyName: party.full_name,
+          amount: a,
+          method,
+          idempotencyKey: keyRef.current,
+        });
+        const verb = direction === "RECEIVED" ? "دریافت " : "پرداخت ";
+        const prep = direction === "RECEIVED" ? " از " : " به ";
+        setNotice(verb + formatToman(a) + " تومان" + prep + party.full_name + " ثبت شد.");
+      }
+
       setAmount("");
       keyRef.current = crypto.randomUUID();
-      listTodayPayments()
-        .then(setPayments)
-        .catch(() => undefined);
+      listTodayPayments().then(setPayments).catch(() => undefined);
     } catch (err) {
-      // کلید Idempotency عوض نمی‌شود تا تلاش دوباره، ثبت تکراری نسازد
       setServerError(messageFor(err));
     } finally {
       setSaving(false);
