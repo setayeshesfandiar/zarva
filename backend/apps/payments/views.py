@@ -11,6 +11,7 @@ from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.parsers import MultiPartParser, FormParser
 from django.db import transaction
+from django.core.exceptions import ValidationError
 from django.http import FileResponse, Http404
 
 from apps.parties.models import Party
@@ -614,25 +615,25 @@ class DepositSubmissionReviewView(APIView):
                 try:
                     payment, created = create_payment(
                         user=request.user,
-                    validated_data={
-                        'party': submission.party,
-                        'invoice': None,
-                        'direction': Payment.Direction.RECEIVED,
-                        'method': Payment.Method.MONEY,
-                        'payment_method': Payment.PaymentMethod.BANK_TRANSFER,
-                        'amount_money': submission.amount,
-                        'gold_weight_grams': None,
-                        'gold_purity': None,
-                        'tracking_code': submission.tracking_code,
-                        'notes': submission.notes,
-                        'idempotency_key': f'deposit-approval-{submission.pk}',
+                        validated_data={
+                            'party': submission.party,
+                            'invoice': None,
+                            'direction': Payment.Direction.RECEIVED,
+                            'method': Payment.Method.MONEY,
+                            'payment_method': Payment.PaymentMethod.BANK_TRANSFER,
+                            'amount_money': submission.amount,
+                            'gold_weight_grams': None,
+                            'gold_purity': None,
+                            'tracking_code': submission.tracking_code,
+                            'notes': submission.notes,
+                            'idempotency_key': f'deposit-approval-{submission.pk}',
                         },
                     )
-                except Exception as exc:
-                    from django.core.exceptions import ValidationError
-                    if isinstance(exc, ValidationError):
-                        return Response({'error': {'message': str(exc)}}, status=status.HTTP_409_CONFLICT)
-                    raise
+                except ValidationError as exc:
+                    return Response(
+                        {'error': {'message': str(exc)}},
+                        status=status.HTTP_409_CONFLICT,
+                    )
                 payment.bank_card = submission.bank_card
                 payment.save(update_fields=['bank_card'])
                 submission.payment = payment
