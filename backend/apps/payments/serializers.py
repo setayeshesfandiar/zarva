@@ -73,6 +73,9 @@ class PaymentCreateSerializer(serializers.Serializer):
         method = attrs['method']
         payment_method = attrs.get('payment_method')
 
+        if attrs.get('direction') == Payment.Direction.RECEIVED and payment_method == Payment.PaymentMethod.BANK_TRANSFER:
+            raise serializers.ValidationError({'payment_method': 'واریز بانکی باید از بخش ثبت واریزی و پس از تأیید مالک ثبت شود.'})
+
         if method == Payment.Method.MONEY:
 
             if payment_method is None:
@@ -261,7 +264,7 @@ from .models import BankCard, DepositSubmission
 
 class BankCardSerializer(serializers.ModelSerializer):
     masked_number = serializers.CharField(read_only=True)
-    card_number = serializers.SerializerMethodField()
+    card_number = serializers.CharField(required=False, write_only=True)
 
     class Meta:
         model = BankCard
@@ -282,6 +285,8 @@ class BankCardSerializer(serializers.ModelSerializer):
         request = self.context['request']
         if request.user.role != 'OWNER':
             raise serializers.ValidationError('فقط مالک فروشگاه می‌تواند کارت‌ها را مدیریت کند.')
+        if self.instance is None and not attrs.get('card_number'):
+            raise serializers.ValidationError({'card_number': 'شماره کارت الزامی است.'})
         return attrs
 
 
