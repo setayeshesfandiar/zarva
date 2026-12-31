@@ -431,7 +431,7 @@ class ClosingAndReportsAPITests(APITestCase):
                 'invoice': None,
                 'direction': Payment.Direction.PAID,
                 'method': Payment.Method.MONEY,
-                'amount_money': '750.00',
+                'amount_money': Decimal('750.00'),
                 'gold_weight_grams': None,
                 'gold_purity': None,
                 'tracking_code': '',
