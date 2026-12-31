@@ -9,6 +9,7 @@ from .views import (
     BankCardDetailView,
     DepositSubmissionListCreateView,
     DepositSubmissionReviewView,
+    DepositReceiptView,
 )
 
 urlpatterns = [
