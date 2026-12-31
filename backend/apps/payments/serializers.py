@@ -180,6 +180,9 @@ class PaymentOutputSerializer(serializers.ModelSerializer):
         allow_null=True
     )
 
+    bank_card_bank_name = serializers.CharField(source='bank_card.bank_name', read_only=True, allow_null=True)
+    bank_card_masked_number = serializers.CharField(source='bank_card.masked_number', read_only=True, allow_null=True)
+
     class Meta:
         model = Payment
         fields = [
@@ -197,6 +200,8 @@ class PaymentOutputSerializer(serializers.ModelSerializer):
             'tracking_code',
             'notes',
             'bank_card',
+            'bank_card_bank_name',
+            'bank_card_masked_number',
             'created_at',
         ]
         read_only_fields = fields
