@@ -9,7 +9,16 @@ import {
   type Direction,
   type Method,
   type Payment,
+  listBankCards,
+  listDepositSubmissions,
+  createDepositSubmission,
+  createBankCard,
+  deactivateBankCard,
+  reviewDepositSubmission,
+  type BankCard,
+  type DepositSubmission,
 } from "../api/payments";
+import { getMe } from "../api/auth";
 import { messageFor } from "../api/errors";
 import {
   Card,
@@ -43,6 +52,17 @@ export default function PaymentsPage() {
   const [serverError, setServerError] = useState("");
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
+  const [userRole, setUserRole] = useState("");
+  const [bankCards, setBankCards] = useState<BankCard[]>([]);
+  const [deposits, setDeposits] = useState<DepositSubmission[]>([]);
+  const [bankName, setBankName] = useState("");
+  const [cardholderName, setCardholderName] = useState("");
+  const [cardNumber, setCardNumber] = useState("");
+  const [defaultCard, setDefaultCard] = useState(false);
+  const [selectedBankCard, setSelectedBankCard] = useState("");
+  const [trackingCode, setTrackingCode] = useState("");
+  const [depositNotes, setDepositNotes] = useState("");
+  const [receipt, setReceipt] = useState<File | null>(null);
 
   useEffect(() => {
     listAllParties()
@@ -97,7 +117,7 @@ export default function PaymentsPage() {
       });
       const verb = direction === "RECEIVED" ? "دریافت " : "پرداخت ";
       const prep = direction === "RECEIVED" ? " از " : " به ";
-      setNotice(verb + formatToman(a) + " تومان" + prep + party.full_name + " ثبت شد.");
+      setNotice(verb + formatToman(a) + " تومان" + prep + party.full_name + " ثبت شد.");\n      }
       setAmount("");
       keyRef.current = crypto.randomUUID();
       listTodayPayments()
@@ -225,6 +245,47 @@ export default function PaymentsPage() {
           </div>
         )}
       </form>
+
+
+      {method === "BANK_TRANSFER" && (
+        <section className="bg-white rounded-2xl p-6 shadow-card flex flex-col gap-3">
+          <h2 className="text-lg font-bold">اطلاعات واریز بانکی</h2>
+          <Field label="کارت مقصد مالک">
+            <select value={selectedBankCard} onChange={(e) => setSelectedBankCard(e.target.value)} className={inputClass}>
+              <option value="">انتخاب کارت مقصد</option>
+              {bankCards.filter((x) => x.is_active).map((card) => <option key={card.id} value={card.id}>{card.bank_name} ـ {card.masked_number} ـ {card.cardholder_name}</option>)}
+            </select>
+          </Field>
+          <Field label="شماره پیگیری (اختیاری)"><input value={trackingCode} onChange={(e) => setTrackingCode(e.target.value)} className={inputClass}/></Field>
+          <Field label="توضیحات (اختیاری)"><textarea value={depositNotes} onChange={(e) => setDepositNotes(e.target.value)} className={inputClass}/></Field>
+          <Field label="تصویر فیش (اختیاری)"><input type="file" accept="image/*" onChange={(e) => setReceipt(e.target.files?.[0] ?? null)} className={inputClass}/></Field>
+          <p className="text-xs text-muted">واریزی ابتدا در انتظار تأیید مالک می‌ماند و تا زمان تأیید وارد گزارش مالی نمی‌شود.</p>
+        </section>
+      )}
+
+      <section className="bg-white rounded-2xl p-6 shadow-card flex flex-col gap-4">
+        <h2 className="text-lg font-bold">کارت‌های بانکی فروشگاه</h2>
+        {userRole === "OWNER" ? (
+          <form onSubmit={async (e) => { e.preventDefault(); try { const card = await createBankCard({ bank_name: bankName, cardholder_name: cardholderName, card_number: cardNumber, is_default: defaultCard }); setBankCards((old) => [...old, card]); setSelectedBankCard(String(card.id)); setBankName(""); setCardholderName(""); setCardNumber(""); setDefaultCard(false); } catch (err) { setServerError(messageFor(err)); } }} className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3 items-end">
+            <Field label="نام بانک"><input required value={bankName} onChange={(e) => setBankName(e.target.value)} className={inputClass}/></Field>
+            <Field label="صاحب کارت"><input required value={cardholderName} onChange={(e) => setCardholderName(e.target.value)} className={inputClass}/></Field>
+            <Field label="شماره کارت"><input required inputMode="numeric" maxLength={19} value={cardNumber} onChange={(e) => setCardNumber(e.target.value)} className={inputClass}/></Field>
+            <label className="flex gap-2 text-sm pb-3"><input type="checkbox" checked={defaultCard} onChange={(e) => setDefaultCard(e.target.checked)}/> کارت پیش‌فرض</label>
+            <button className={btnPrimary} type="submit">افزودن کارت</button>
+          </form>
+        ) : null}
+        {bankCards.map((card) => <div key={card.id} className="flex items-center justify-between border-b border-sand py-2 text-sm"><span>{card.bank_name} ـ {card.masked_number} ـ {card.cardholder_name}{card.is_default ? " (پیش‌فرض)" : ""}</span>{userRole === "OWNER" && card.is_active && <button className="text-red-700" onClick={async () => { await deactivateBankCard(card.id); setBankCards((old) => old.map((x) => x.id === card.id ? {...x, is_active:false} : x)); }}>غیرفعال‌سازی</button>}</div>)}
+        {bankCards.length === 0 && <p className="text-sm text-muted">هنوز کارتی ثبت نشده است.</p>}
+      </section>
+
+      <section className="bg-white rounded-2xl p-6 shadow-card flex flex-col gap-3">
+        <h2 className="text-lg font-bold">واریزی‌های ثبت‌شده</h2>
+        {deposits.map((d) => <div key={d.id} className="border-b border-sand py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+          <div><strong>{d.party_name}</strong> ـ {formatToman(d.amount)} تومان<br/><span className="text-muted">{d.bank_name} {d.masked_card_number} · {d.submitted_by_name}</span><br/><span>{d.status === "PENDING" ? "در انتظار تأیید مالک" : d.status === "APPROVED" ? "تأیید شده" : "رد شده"}</span>{d.rejection_reason && <p className="text-red-700">{d.rejection_reason}</p>}{d.receipt_image_url && <a className="text-forest underline" href={d.receipt_image_url} target="_blank" rel="noreferrer">مشاهده فیش</a>}</div>
+          {userRole === "OWNER" && d.status === "PENDING" && <div className="flex gap-2"><button className={btnPrimary} onClick={async () => { await reviewDepositSubmission(d.id, "approve"); setDeposits(await listDepositSubmissions()); listTodayPayments().then(setPayments); }}>تأیید</button><button className={btnSecondary} onClick={async () => { const reason = window.prompt("علت رد واریزی را وارد کنید:"); if (!reason?.trim()) return; await reviewDepositSubmission(d.id, "reject", reason); setDeposits(await listDepositSubmissions()); }}>رد</button></div>}
+        </div>)}
+        {deposits.length === 0 && <p className="text-sm text-muted">واریزی ثبت‌شده‌ای وجود ندارد.</p>}
+      </section>
 
       <Card compact className="flex flex-col gap-3 overflow-x-auto">
         <h2 className="text-lg font-bold">سوابق امروز</h2>
