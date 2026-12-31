@@ -13,6 +13,8 @@ from rest_framework.parsers import MultiPartParser, FormParser
 from django.db import transaction
 from django.core.exceptions import ValidationError
 from django.http import FileResponse, Http404
+from pathlib import Path
+import mimetypes
 
 from apps.parties.models import Party
 
@@ -663,8 +665,11 @@ class DepositReceiptView(APIView):
             submission.receipt_image.open('rb')
         except (FileNotFoundError, OSError):
             raise Http404
+        suffix = Path(submission.receipt_image.name).suffix
+        content_type = mimetypes.guess_type(submission.receipt_image.name)[0] or 'application/octet-stream'
         return FileResponse(
             submission.receipt_image,
             as_attachment=False,
-            filename=f'deposit-receipt-{submission.pk}',
+            filename=f'deposit-receipt-{submission.pk}{suffix}',
+            content_type=content_type,
         )
