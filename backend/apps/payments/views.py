@@ -11,6 +11,7 @@ from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.parsers import MultiPartParser, FormParser
 from django.db import transaction
+from django.http import FileResponse, Http404
 
 from apps.parties.models import Party
 
@@ -637,3 +638,26 @@ class DepositSubmissionReviewView(APIView):
             submission.reviewed_at = timezone.now()
             submission.save(update_fields=['payment', 'status', 'rejection_reason', 'reviewed_by', 'reviewed_at'])
         return Response({'data': DepositSubmissionOutputSerializer(submission, context={'request': request}).data})
+
+
+
+class DepositReceiptView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, submission_id):
+        submission = get_object_or_404(
+            DepositSubmission.objects.select_related('shop'),
+            pk=submission_id,
+            shop_id=request.user.shop_id,
+        )
+        if not submission.receipt_image:
+            raise Http404
+        try:
+            submission.receipt_image.open('rb')
+        except (FileNotFoundError, OSError):
+            raise Http404
+        return FileResponse(
+            submission.receipt_image,
+            as_attachment=False,
+            filename=f'deposit-receipt-{submission.pk}',
+        )
