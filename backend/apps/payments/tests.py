@@ -1369,3 +1369,69 @@ class ConcurrentPaymentIdempotencyTests(TransactionTestCase):
             PartyLedgerEntry.objects.filter(shop=self.shop).count(),
             1,
         )
+
+
+class DepositApprovalApiTests(TestCase):
+    def setUp(self):
+        from rest_framework.test import APIClient
+        self.client = APIClient()
+        self.shop = Shop.objects.create(name="فروشگاه واریزی")
+        self.owner = User.objects.create_user(username="deposit_owner", password="TestPassword123!", shop=self.shop, role="OWNER", full_name="مالک")
+        self.staff = User.objects.create_user(username="deposit_staff", password="TestPassword123!", shop=self.shop, role="STAFF", full_name="کارمند")
+        self.party = Party.objects.create(shop=self.shop, full_name="مشتری واریزی", roles=["CUSTOMER"])
+        from .models import BankCard, DepositSubmission
+        self.card = BankCard.objects.create(shop=self.shop, bank_name="ملت", cardholder_name="مالک", card_number="6037991234567890", created_by=self.owner)
+        self.DepositSubmission = DepositSubmission
+
+    def submit(self):
+        self.client.force_authenticate(self.staff)
+        return self.client.post("/api/v1/deposit-submissions/", {
+            "party_id": self.party.id,
+            "bank_card_id": self.card.id,
+            "amount": "2500000",
+            "tracking_code": "TRACK-001",
+            "notes": "واریز آزمایشی",
+        }, format="multipart")
+
+    def test_staff_deposit_waits_for_owner_and_does_not_change_ledger(self):
+        response = self.submit()
+        self.assertEqual(response.status_code, 201)
+        submission = self.DepositSubmission.objects.get()
+        self.assertEqual(submission.status, self.DepositSubmission.Status.PENDING)
+        self.assertEqual(Payment.objects.count(), 0)
+        self.assertEqual(PartyLedgerEntry.objects.count(), 0)
+
+    def test_only_owner_can_approve_and_approval_creates_payment(self):
+        response = self.submit()
+        submission_id = response.data["data"]["id"]
+        denied = self.client.post(f"/api/v1/deposit-submissions/{submission_id}/review/", {"action": "approve"}, format="json")
+        self.assertEqual(denied.status_code, 403)
+        self.client.force_authenticate(self.owner)
+        approved = self.client.post(f"/api/v1/deposit-submissions/{submission_id}/review/", {"action": "approve"}, format="json")
+        self.assertEqual(approved.status_code, 200)
+        submission = self.DepositSubmission.objects.get(pk=submission_id)
+        self.assertEqual(submission.status, self.DepositSubmission.Status.APPROVED)
+        self.assertEqual(Payment.objects.count(), 1)
+        payment = Payment.objects.get()
+        self.assertEqual(payment.bank_card_id, self.card.id)
+        self.assertEqual(payment.payment_method, Payment.PaymentMethod.BANK_TRANSFER)
+        self.assertEqual(PartyLedgerEntry.objects.filter(payment=payment).count(), 1)
+
+    def test_rejection_does_not_create_payment_and_requires_reason(self):
+        response = self.submit()
+        submission_id = response.data["data"]["id"]
+        self.client.force_authenticate(self.owner)
+        invalid = self.client.post(f"/api/v1/deposit-submissions/{submission_id}/review/", {"action": "reject"}, format="json")
+        self.assertEqual(invalid.status_code, 400)
+        rejected = self.client.post(f"/api/v1/deposit-submissions/{submission_id}/review/", {"action": "reject", "reason": "فیش نامعتبر"}, format="json")
+        self.assertEqual(rejected.status_code, 200)
+        self.assertEqual(self.DepositSubmission.objects.get(pk=submission_id).status, self.DepositSubmission.Status.REJECTED)
+        self.assertEqual(Payment.objects.count(), 0)
+
+    def test_staff_cannot_manage_bank_cards(self):
+        self.client.force_authenticate(self.staff)
+        response = self.client.post("/api/v1/bank-cards/", {
+            "bank_name": "ملی", "cardholder_name": "کارمند",
+            "card_number": "6037991234567890", "is_default": False,
+        }, format="json")
+        self.assertEqual(response.status_code, 403)
