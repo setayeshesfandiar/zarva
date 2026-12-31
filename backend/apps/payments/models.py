@@ -400,7 +400,7 @@ class BankCard(models.Model):
 
     class Meta:
         ordering = ['-is_default', 'bank_name', 'id']
-        indexes = [models.Index(fields=['shop', 'is_active'])]
+        indexes = [models.Index(fields=['shop', 'is_active'], name='pay_bank_shop_active_idx')]
 
     @property
     def masked_number(self):
@@ -431,7 +431,7 @@ class DepositSubmission(models.Model):
 
     class Meta:
         ordering = ['-created_at']
-        indexes = [models.Index(fields=['shop', 'status', 'created_at'])]
+        indexes = [models.Index(fields=['shop', 'status', 'created_at'], name='pay_dep_shop_status_idx')]
 
     def __str__(self):
         return f'Deposit {self.pk} - {self.status}'
