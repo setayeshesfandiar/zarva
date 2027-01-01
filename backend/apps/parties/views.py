@@ -184,7 +184,7 @@ class PartyDetailView(APIView):
 
     def patch(self, request, party_id):
         if request.user.role != 'OWNER':
-            return error_response('OWNER_REQUIRED', 'فقط مالک می‌تواند اطلاعات طرف حساب را ویرایش کند.', status.HTTP_403_FORBIDDEN)
+            return error_response('OWNER_REQUIRED', 'فقط مالک می‌تواند اطلاعات طرف حساب را ویرایش کند.', status_code=status.HTTP_403_FORBIDDEN)
 
 
         party = self.get_object(request, party_id)
@@ -217,7 +217,7 @@ class PartyDetailView(APIView):
 
     def put(self, request, party_id):
         if request.user.role != 'OWNER':
-            return error_response('OWNER_REQUIRED', 'فقط مالک می‌تواند اطلاعات طرف حساب را ویرایش کند.', status.HTTP_403_FORBIDDEN)
+            return error_response('OWNER_REQUIRED', 'فقط مالک می‌تواند اطلاعات طرف حساب را ویرایش کند.', status_code=status.HTTP_403_FORBIDDEN)
 
 
         party = self.get_object(request, party_id)
