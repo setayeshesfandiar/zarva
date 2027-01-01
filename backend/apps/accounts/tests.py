@@ -176,7 +176,7 @@ class RegisterAPITests(APITestCase):
         pending_login = self.client.post(
             '/api/v1/auth/login/',
             {
-                'username': 'register_test_owner',
+                'username': 'REGISTER_TEST_OWNER',
                 'password': 'Qx!7mP#vL9sR2@kT',
                 'device_id': 'login-test-device',
                 'device_name': 'Test Browser',
