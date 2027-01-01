@@ -6,6 +6,41 @@ export interface ApiError {
   details: Record<string, unknown>;
 }
 
+function normalizeApiError(body: unknown, status: number): ApiError {
+  const payload = body && typeof body === "object" ? body as Record<string, unknown> : {};
+  const raw = payload.error;
+  const fallbackCode = status === 401 ? "AUTHENTICATION_REQUIRED"
+    : status === 403 ? "PERMISSION_DENIED"
+    : status === 429 ? "RATE_LIMITED"
+    : status >= 500 ? "INTERNAL_ERROR" : "API_ERROR";
+
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const value = raw as Record<string, unknown>;
+    return {
+      code: typeof value.code === "string" ? value.code : fallbackCode,
+      message: typeof value.message === "string" ? value.message
+        : "درخواست قابل انجام نیست.",
+      details: value.details && typeof value.details === "object" && !Array.isArray(value.details)
+        ? value.details as Record<string, unknown> : {},
+    };
+  }
+
+  if (typeof raw === "string") {
+    return { code: fallbackCode, message: raw, details: {} };
+  }
+  if (typeof payload.detail === "string") {
+    return { code: fallbackCode, message: payload.detail, details: {} };
+  }
+  if (status >= 500) {
+    return { code: "INTERNAL_ERROR", message: "خطای سرور. دوباره تلاش کنید.", details: {} };
+  }
+  return {
+    code: status === 400 ? "VALIDATION_ERROR" : fallbackCode,
+    message: status === 400 ? "اطلاعات واردشده معتبر نیست." : "درخواست قابل انجام نیست.",
+    details: payload,
+  };
+}
+
 export class ApiException extends Error {
   status: number;
   error: ApiError;
@@ -140,11 +175,7 @@ export async function api<T>(
 
   const body = await res.json().catch(() => null);
   if (!res.ok) {
-    const err =
-      body && body.error
-        ? body.error
-        : { code: "INTERNAL_ERROR", message: "Server error", details: {} };
-    throw new ApiException(res.status, err);
+    throw new ApiException(res.status, normalizeApiError(body, res.status));
   }
   return body.data as T;
 }
