@@ -238,7 +238,7 @@ class PaymentListCreateView(APIView):
                 return Response({
                     'error': {
                         'code': 'PAYMENT_VALIDATION_ERROR',
-                        'message': str(exc),
+                        'message': 'ثبت پرداخت با وضعیت فعلی امکان‌پذیر نیست.',
                         'details': {}
                     }
                 }, status=status.HTTP_400_BAD_REQUEST)
@@ -487,16 +487,10 @@ class PaymentReverseView(APIView):
             from django.core.exceptions import ValidationError
 
             if isinstance(exc, ValidationError):
-                message = (
-                    exc.messages
-                    if hasattr(exc, 'messages')
-                    else str(exc)
-                )
-
                 return Response({
                     'error': {
                         'code': 'PAYMENT_REVERSAL_FAILED',
-                        'message': message,
+                        'message': 'برگشت پرداخت با وضعیت فعلی امکان‌پذیر نیست.',
                         'details': {}
                     }
                 }, status=status.HTTP_400_BAD_REQUEST)
@@ -640,7 +634,7 @@ class DepositSubmissionReviewView(APIView):
                     )
                 except ValidationError as exc:
                     return Response(
-                        {'error': {'message': str(exc)}},
+                        {'error': {'code': 'DEPOSIT_APPROVAL_FAILED', 'message': 'تأیید واریزی با وضعیت فعلی امکان‌پذیر نیست.', 'details': {}}},
                         status=status.HTTP_409_CONFLICT,
                     )
                 payment.bank_card = submission.bank_card
