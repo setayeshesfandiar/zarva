@@ -51,8 +51,11 @@ python3.12 -m venv .venv
 pip install -r requirements.txt
 python manage.py check --deploy
 python manage.py migrate
+python manage.py createcachetable
 python manage.py collectstatic --noinput
 ```
+
+The database-backed Django cache is shared by all Gunicorn workers and backs login/IP throttling. Keep the cache table in the same protected PostgreSQL database; do not use per-process local-memory caching in production.
 
 Run Gunicorn bound to localhost:
 
