@@ -207,8 +207,10 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
+    "NUM_PROXIES": 1,  # Nginx must overwrite X-Forwarded-For with $remote_addr.
     "DEFAULT_THROTTLE_RATES": {
         "login": "5/min",
+        "login_username": "5/min",
         "register": "3/hour",
         "refresh": "30/hour",
         "anon": "60/hour",
