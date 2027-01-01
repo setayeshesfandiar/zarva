@@ -1441,7 +1441,8 @@ class DepositApprovalApiTests(TestCase):
         self.assertTrue(events.filter(action=AuditLog.Action.CREATE).exists())
         approval = events.filter(action=AuditLog.Action.UPDATE).latest("created_at")
         self.assertEqual(approval.changes["status"]["after"], "APPROVED")
-        self.assertIn("bank_card_id", approval.changes)
+        created = events.filter(action=AuditLog.Action.CREATE).latest("created_at")
+        self.assertEqual(created.changes["after"]["bank_card_id"], self.card.id)
 
     def test_bank_card_audit_never_stores_full_card_number(self):
         from apps.auditlog.models import AuditLog
@@ -1449,7 +1450,7 @@ class DepositApprovalApiTests(TestCase):
         response = self.client.post("/api/v1/bank-cards/", {
             "bank_name": "ملت",
             "cardholder_name": "مالک",
-            "card_number": "6037991234567890",
+            "card_number": "4111111111111111",
             "is_default": True,
         }, format="json")
         self.assertEqual(response.status_code, 403)  # STAFF cannot create cards.
@@ -1458,7 +1459,7 @@ class DepositApprovalApiTests(TestCase):
         response = self.client.post("/api/v1/bank-cards/", {
             "bank_name": "ملت",
             "cardholder_name": "مالک",
-            "card_number": "6037991234567890",
+            "card_number": "4111111111111111",
             "is_default": True,
         }, format="json")
         self.assertEqual(response.status_code, 201)
