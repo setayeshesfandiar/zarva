@@ -1485,6 +1485,17 @@ class DepositApprovalApiTests(TestCase):
         self.assertEqual(event.changes["after"]["card_last4"], "7890")
         self.assertNotIn("card_number", event.changes["after"])
 
+    def test_duplicate_bank_card_number_is_rejected(self):
+        self.client.force_authenticate(self.owner)
+        response = self.client.post("/api/v1/bank-cards/", {
+            "bank_name": "بانک دیگر",
+            "cardholder_name": "مالک",
+            "card_number": "6037991234567890",
+            "is_default": False,
+        }, format="json")
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(BankCard.objects.filter(shop=self.shop).count(), 1)
+
     def test_invalid_luhn_card_number_is_rejected(self):
         self.client.force_authenticate(self.owner)
         response = self.client.post("/api/v1/bank-cards/", {
