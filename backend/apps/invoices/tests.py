@@ -1108,6 +1108,24 @@ class InvoicePreviewAPITests(InvoiceTestBase):
             created_by=self.user,
         )
 
+    def test_invoice_preview_rejects_future_invoice_date(self):
+        response = self.client.post(
+            '/api/v1/invoices/preview/',
+            {
+                'invoice_type': 'SALE',
+                'invoice_date': '2099-01-01',
+                'party_id': self.party.id,
+                'items': [{
+                    'product_id': self.product.id,
+                    'quantity': 1,
+                    'weight_grams': '5.000',
+                }],
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('invoice_date', response.data['error']['details'])
+
     def test_sale_preview_uses_shop_formula_without_writing(self):
         response = self.client.post(
             '/api/v1/invoices/preview/',
