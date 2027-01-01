@@ -783,3 +783,19 @@ class AuthenticationThrottleAPITests(APITestCase):
             {},
             allowed_requests=30,
         )
+
+
+    def test_login_is_throttled_per_username_across_different_client_ips(self):
+        response = None
+        for index in range(6):
+            response = self.client.post(
+                '/api/v1/auth/login/',
+                {'username': 'victim@example.test', 'password': 'wrong-password'},
+                format='json',
+                REMOTE_ADDR=f'192.0.2.{index + 1}',
+            )
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            response.data,
+        )
