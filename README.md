@@ -55,14 +55,14 @@ cp .env.example .env
 ```
 Make sure `frontend/.env` points to the backend API:
 ```env
-VITE_API_URL=[http://127.0.0.1:8000/api/v1](http://127.0.0.1:8000/api/v1)
+VITE_API_URL=http://localhost:8000/api/v1
 ```
 
 Start the development server:
 ```bash
 npm run dev
 ```
-The web application will be available at `http://localhost:5173/`.
+The web application will be available at `http://localhost:5173/`. Keep `localhost` for both frontend and API (do not mix it with `127.0.0.1`) so local HttpOnly cookies remain same-site.
 
 ---
 
