@@ -1486,6 +1486,7 @@ class DepositApprovalApiTests(TestCase):
         self.assertNotIn("card_number", event.changes["after"])
 
     def test_duplicate_bank_card_number_is_rejected(self):
+        from .models import BankCard
         self.client.force_authenticate(self.owner)
         response = self.client.post("/api/v1/bank-cards/", {
             "bank_name": "بانک دیگر",
