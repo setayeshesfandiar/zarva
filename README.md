@@ -41,6 +41,7 @@ Edit `backend/.env` and set your local PostgreSQL credentials (`DB_USER`, `DB_PA
 Run migrations and start the backend server:
 ```bash
 python manage.py migrate
+python manage.py createcachetable
 python manage.py runserver
 ```
 The API will be available at `http://127.0.0.1:8000/api/v1/` (health check: `/health/`).
@@ -70,6 +71,7 @@ The web application will be available at `http://localhost:5173/`.
 ### Backend Automated Tests
 From `backend/` with `venv` activated:
 ```bash
+python manage.py createcachetable  # required once per database
 python manage.py test
 ```
 *(Runs the full suite of unit, integration, accounting, and multi-tenant authorization tests against PostgreSQL.)*
