@@ -60,7 +60,6 @@ jobs:
           AUTH_COOKIE_SECURE: "true"
         run: python manage.py check --deploy
       - run: python manage.py makemigrations --check --dry-run
-      - run: python manage.py createcachetable
       - run: python manage.py test
 
   frontend:
