@@ -13,6 +13,9 @@ User = get_user_model()
 
 class LoginSerializer(serializers.Serializer):
     username = serializers.CharField()
+
+    def validate_username(self, value):
+        return value.strip().lower()
     password = serializers.CharField(
         write_only=True,
         trim_whitespace=False,
@@ -56,11 +59,12 @@ class RegisterSerializer(serializers.Serializer):
     )
 
     def validate_username(self, value):
-        if User.objects.filter(username=value).exists():
+        normalized = value.strip().lower()
+        if User.objects.filter(username__iexact=normalized).exists():
             raise serializers.ValidationError(
                 'این نام کاربری قبلاً ثبت شده است.'
             )
-        return value
+        return normalized
 
     def validate(self, attrs):
         if attrs['password'] != attrs['password_confirm']:
