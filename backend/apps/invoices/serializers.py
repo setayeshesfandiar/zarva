@@ -29,12 +29,14 @@ class InvoiceItemInputSerializer(serializers.Serializer):
 
     quantity = serializers.IntegerField(
         min_value=1,
+        max_value=100000,
     )
 
     weight_grams = serializers.DecimalField(
         max_digits=14,
         decimal_places=3,
         min_value=Decimal('0.001'),
+        max_value=Decimal('100000'),
     )
 
     # در فروش اختیاری است؛ در صورت عدم ارسال از تنظیم پیش‌فرض مغازه استفاده می‌شود.
@@ -51,6 +53,7 @@ class InvoiceItemInputSerializer(serializers.Serializer):
         max_digits=16,
         decimal_places=2,
         min_value=Decimal('0.01'),
+        max_value=Decimal('100000000'),
         required=False,
     )
 
@@ -114,6 +117,7 @@ class InvoiceCreateSerializer(serializers.Serializer):
     items = InvoiceItemInputSerializer(
         many=True,
         allow_empty=False,
+        max_length=100,
     )
 
     def validate(self, attrs):
