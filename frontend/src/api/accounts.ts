@@ -60,15 +60,31 @@ interface StatementApi {
   money: { balance: string };
   gold: { by_purity: { purity: number; balance_grams: string }[] };
   entries: LedgerEntryApi[];
+  pagination?: { page: number; page_size: number; total_items: number; total_pages: number };
 }
 
 export async function getAccount(partyId: number): Promise<Account> {
   if (!USE_MOCK) {
-    const [party, statement, invoices] = await Promise.all([
+    const [party, firstStatement, invoices] = await Promise.all([
       getParty(partyId),
-      api<StatementApi>("/parties/" + partyId + "/statement/"),
+      api<StatementApi>("/parties/" + partyId + "/statement/?page=1&page_size=100"),
       listInvoices(),
     ]);
+    const totalPages = firstStatement.pagination?.total_pages ?? 1;
+    const laterStatements = await Promise.all(
+      Array.from({ length: Math.max(0, totalPages - 1) }, (_, index) =>
+        api<StatementApi>(
+          "/parties/" + partyId + "/statement/?page=" + (index + 2) + "&page_size=100"
+        )
+      )
+    );
+    const statement: StatementApi = {
+      ...firstStatement,
+      entries: [
+        ...firstStatement.entries,
+        ...laterStatements.flatMap((page) => page.entries),
+      ],
+    };
 
     let goldTotal = new Decimal(0);
     for (const g of statement.gold.by_purity) {
