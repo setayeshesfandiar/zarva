@@ -219,6 +219,17 @@ REST_FRAMEWORK = {
 }
 
 
+# A shared database-backed cache keeps throttling effective across Gunicorn workers.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+        "LOCATION": os.getenv("DJANGO_CACHE_TABLE", "django_cache"),
+        "TIMEOUT": 300,
+        "OPTIONS": {"MAX_ENTRIES": 100000},
+    }
+}
+
+
 # ---------------------------------------------------------------------
 # JWT
 # ---------------------------------------------------------------------
