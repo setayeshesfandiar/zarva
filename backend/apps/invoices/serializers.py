@@ -126,6 +126,11 @@ class InvoiceCreateSerializer(serializers.Serializer):
             )
 
         invoice_type = attrs['invoice_type']
+        invoice_date = attrs.get('invoice_date', timezone.localdate())
+        if invoice_date > timezone.localdate():
+            raise serializers.ValidationError({
+                'invoice_date': 'تاریخ فاکتور نمی‌تواند در آینده باشد.'
+            })
         items = attrs['items']
 
         product_ids = [
