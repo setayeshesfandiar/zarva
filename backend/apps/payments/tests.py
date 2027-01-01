@@ -1387,7 +1387,7 @@ class DepositApprovalApiTests(TestCase):
         self.staff = User.objects.create_user(username="deposit_staff", password="TestPassword123!", shop=self.shop, role="STAFF", full_name="کارمند")
         self.party = Party.objects.create(shop=self.shop, full_name="مشتری واریزی", roles=["CUSTOMER"])
         from .models import BankCard, DepositSubmission
-        self.card = BankCard.objects.create(shop=self.shop, bank_name="ملت", cardholder_name="مالک", card_number="6037991234567890", created_by=self.owner)
+        self.card = BankCard.objects.create(shop=self.shop, bank_name="ملت", cardholder_name="مالک", card_number="4111111111111111", created_by=self.owner)
         self.DepositSubmission = DepositSubmission
 
     def submit(self):
@@ -1464,7 +1464,7 @@ class DepositApprovalApiTests(TestCase):
         response = self.client.post("/api/v1/bank-cards/", {
             "bank_name": "ملت",
             "cardholder_name": "مالک",
-            "card_number": "4111111111111111",
+            "card_number": "4012888888881881",
             "is_default": True,
         }, format="json")
         self.assertEqual(response.status_code, 403)  # STAFF cannot create cards.
@@ -1473,7 +1473,7 @@ class DepositApprovalApiTests(TestCase):
         response = self.client.post("/api/v1/bank-cards/", {
             "bank_name": "ملت",
             "cardholder_name": "مالک",
-            "card_number": "4111111111111111",
+            "card_number": "4012888888881881",
             "is_default": True,
         }, format="json")
         self.assertEqual(response.status_code, 201)
@@ -1491,7 +1491,7 @@ class DepositApprovalApiTests(TestCase):
         response = self.client.post("/api/v1/bank-cards/", {
             "bank_name": "بانک دیگر",
             "cardholder_name": "مالک",
-            "card_number": "6037991234567890",
+            "card_number": "4111111111111111",
             "is_default": False,
         }, format="json")
         self.assertEqual(response.status_code, 400, response.data)
