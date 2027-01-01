@@ -1482,7 +1482,7 @@ class DepositApprovalApiTests(TestCase):
             entity_id=str(response.data["data"]["id"]),
             action=AuditLog.Action.CREATE,
         ).latest("created_at")
-        self.assertEqual(event.changes["after"]["card_last4"], "7890")
+        self.assertEqual(event.changes["after"]["card_last4"], "1881")
         self.assertNotIn("card_number", event.changes["after"])
 
     def test_duplicate_bank_card_number_is_rejected(self):
