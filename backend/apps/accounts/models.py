@@ -2,11 +2,20 @@
 from django.contrib.auth.models import AbstractUser
 from django.db import models, transaction
 from django.db.models import Q
+from django.db.models.functions import Lower
 from django.utils import timezone
 import uuid
 
 
 class User(AbstractUser):
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                Lower('username'),
+                name='accounts_user_username_ci_uniq',
+            ),
+        ]
+
     full_name = models.CharField(max_length=150)
 
     shop = models.ForeignKey(
@@ -30,6 +39,8 @@ class User(AbstractUser):
     )
 
     def save(self, *args, **kwargs):
+        if self.username:
+            self.username = self.username.strip().lower()
         password_changed = False
 
         if self.pk:
