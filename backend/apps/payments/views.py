@@ -422,6 +422,22 @@ class PartyStatementView(APIView):
                 )
             })
 
+        try:
+            page = max(int(request.query_params.get('page', 1)), 1)
+            page_size = min(max(int(request.query_params.get('page_size', 100)), 1), 100)
+        except ValueError:
+            return Response({
+                'error': {
+                    'code': 'INVALID_PAGINATION',
+                    'message': 'شماره صفحه یا اندازه صفحه نامعتبر است.',
+                    'details': {},
+                }
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        total_entries = entries.count()
+        start = (page - 1) * page_size
+        page_entries = entries[start:start + page_size]
+
         return Response({
             'data': {
                 'party': {
@@ -441,9 +457,15 @@ class PartyStatementView(APIView):
                     'by_purity': gold_by_purity
                 },
                 'entries': LedgerEntrySerializer(
-                    entries[:100],
+                    page_entries,
                     many=True
-                ).data
+                ).data,
+                'pagination': {
+                    'page': page,
+                    'page_size': page_size,
+                    'total_items': total_entries,
+                    'total_pages': (total_entries + page_size - 1) // page_size,
+                }
             }
         })
 
