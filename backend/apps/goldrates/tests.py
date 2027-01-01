@@ -57,7 +57,7 @@ class PricingSettingsPermissionTests(APITestCase):
         self.shop.refresh_from_db()
         self.assertEqual(self.shop.default_wage_percent, original_wage)
 
-    def test_staff_can_create_gold_rate_for_own_shop(self):
+    def test_staff_cannot_create_gold_rate(self):
         self.client.force_authenticate(user=self.staff)
         response = self.client.post(
             '/api/v1/gold-rates/',
@@ -69,12 +69,10 @@ class PricingSettingsPermissionTests(APITestCase):
             format='json',
         )
 
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(response.data['error']['code'], 'OWNER_REQUIRED')
         from apps.goldrates.models import GoldRate
-        rate = GoldRate.objects.get(pk=response.data['data']['id'])
-        self.assertEqual(rate.shop_id, self.shop.id)
-        self.assertEqual(rate.created_by_id, self.staff.id)
-        self.assertEqual(rate.rate_per_gram, Decimal('7250000.00'))
+        self.assertFalse(GoldRate.objects.filter(shop=self.shop, rate_per_gram=Decimal('7250000.00')).exists())
 
     def test_staff_can_list_only_gold_rates_from_own_shop(self):
         from apps.goldrates.models import GoldRate
