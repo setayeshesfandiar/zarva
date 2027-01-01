@@ -1150,7 +1150,7 @@ class StaffPaymentReversalAPITests(TestCase):
         self.client = APIClient()
         self.client.force_authenticate(user=self.user)
 
-    def test_staff_can_reverse_payment_for_own_shop(self):
+    def test_staff_cannot_reverse_payment(self):
         payment, created = create_payment(
             user=self.user,
             validated_data={
@@ -1175,16 +1175,9 @@ class StaffPaymentReversalAPITests(TestCase):
             format="json",
         )
 
-        self.assertEqual(response.status_code, 200, response.data)
-        reversal = PartyLedgerEntry.objects.get(
-            reversal_of__payment=payment,
-            shop=self.shop,
-        )
-        self.assertEqual(reversal.shop_id, self.shop.id)
-        self.assertEqual(
-            reversal.money_delta,
-            Decimal("1250000.00"),
-        )
+        self.assertEqual(response.status_code, 403, response.data)
+        self.assertEqual(response.data['error']['code'], 'OWNER_REQUIRED')
+        self.assertFalse(PartyLedgerEntry.objects.filter(reversal_of__payment=payment, shop=self.shop).exists())
 
 
 class PaymentAPICrossShopIsolationTests(TestCase):
