@@ -1126,6 +1126,44 @@ class InvoicePreviewAPITests(InvoiceTestBase):
         self.assertEqual(response.status_code, 400, response.data)
         self.assertIn('invoice_date', response.data['error']['details'])
 
+    def test_invoice_preview_rejects_weight_that_could_overflow_money_fields(self):
+        response = self.client.post(
+            '/api/v1/invoices/preview/',
+            {
+                'invoice_type': 'SALE',
+                'party_id': self.party.id,
+                'items': [{
+                    'product_id': self.product.id,
+                    'quantity': 1,
+                    'weight_grams': '100001.000',
+                }],
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('items', response.data['error']['details'])
+
+    def test_purchase_product_stores_per_piece_weight(self):
+        response = self.client.post(
+            '/api/v1/invoices/',
+            {
+                'invoice_type': 'PURCHASE',
+                'party_id': self.party.id,
+                'items': [{
+                    'item_name': 'قطعات خریداری‌شده',
+                    'category': 'MELTED_GOLD',
+                    'purity': 750,
+                    'quantity': 2,
+                    'weight_grams': '5.000',
+                }],
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        item = InvoiceItem.objects.get(invoice_id=response.data['data']['id'])
+        self.assertEqual(item.product.quantity, 2)
+        self.assertEqual(item.product.weight_grams, Decimal('2.500'))
+
     def test_sale_preview_uses_shop_formula_without_writing(self):
         response = self.client.post(
             '/api/v1/invoices/preview/',
