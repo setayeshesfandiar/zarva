@@ -115,6 +115,19 @@ class RegisterAPITests(APITestCase):
         self.assertEqual(User.objects.count(), 1)
         self.assertEqual(Shop.objects.count(), 0)
 
+    def test_registration_rejects_username_case_insensitive_duplicate(self):
+        User.objects.create_user(
+            username='casecollision',
+            password='ExistingPassword!2027',
+            full_name='Existing User',
+        )
+        payload = self.valid_payload()
+        payload['username'] = 'CaseCollision'
+        response = self.client.post(self.url, payload, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(User.objects.filter(username__iexact='casecollision').count(), 1)
+        self.assertEqual(Shop.objects.count(), 0)
+
     def test_password_confirmation_mismatch_is_rejected(self):
         payload = self.valid_payload()
         payload['password_confirm'] = 'DifferentPassword!2026'
@@ -735,6 +748,18 @@ class StaffManagementAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         staff.refresh_from_db()
         self.assertTrue(staff.is_active)
+
+    def test_staff_creation_rejects_username_case_insensitive_duplicate(self):
+        User.objects.create_user(
+            username='existing_staff_name',
+            password=self.password,
+            full_name='Existing User',
+        )
+        payload = self.valid_payload()
+        payload['username'] = 'Existing_Staff_Name'
+        response = self.client.post(self.url, payload, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(User.objects.filter(username__iexact='existing_staff_name').count(), 1)
 
     def test_staff_creation_rejects_duplicate_global_username(self):
         User.objects.create_user(
