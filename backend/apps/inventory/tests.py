@@ -351,6 +351,23 @@ class InventoryAPITests(APITestCase):
         self.assertEqual(response.data['error']['code'], 'OWNER_REQUIRED')
         self.assertFalse(InventoryMovement.objects.filter(product=product, movement_type='ADJUSTMENT').exists())
 
+    def test_inventory_adjustment_rejects_inconsistent_quantity_and_weight_signs(self):
+        product = self.create_product()
+        response = self.client.post(
+            self.adjustments_url,
+            {
+                'product_id': product.id,
+                'quantity_change': -1,
+                'weight_change_grams': '1.000',
+                'reason': 'علامت ناسازگار',
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(InventoryMovement.objects.filter(
+            product=product, movement_type='ADJUSTMENT'
+        ).exists())
+
     def test_inventory_adjustment_creates_movement(self):
         product = self.create_product()
 
