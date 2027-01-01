@@ -120,11 +120,13 @@ class InventoryAdjustmentSerializer(serializers.Serializer):
 
     product_id = serializers.IntegerField(min_value=1)
 
-    quantity_change = serializers.IntegerField()
+    quantity_change = serializers.IntegerField(min_value=-100000, max_value=100000)
 
     weight_change_grams = serializers.DecimalField(
         max_digits=14,
-        decimal_places=3
+        decimal_places=3,
+        min_value=Decimal('-100000'),
+        max_value=Decimal('100000'),
     )
 
     reason = serializers.CharField(
@@ -169,10 +171,11 @@ class InventoryOpeningBalanceSerializer(serializers.Serializer):
     weight_grams = serializers.DecimalField(
         max_digits=12,
         decimal_places=3,
-        min_value=Decimal('0.001')
+        min_value=Decimal('0.001'),
+        max_value=Decimal('100000'),
     )
 
-    quantity = serializers.IntegerField(min_value=1)
+    quantity = serializers.IntegerField(min_value=1, max_value=100000)
 
     ownership_type = serializers.ChoiceField(
         choices=InventoryItem.OwnershipType.choices,
