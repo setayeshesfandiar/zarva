@@ -28,7 +28,7 @@ from .serializers import (
     RefreshTokenSerializer,
     StaffCreateSerializer,
 )
-from .services import issue_device_tokens, record_security_event
+from .services import issue_device_tokens, record_security_event, record_failed_login_event
 from .throttles import UsernameRateThrottle
 
 
@@ -220,6 +220,7 @@ class LoginView(APIView):
         )
 
         if user is None:
+            record_failed_login_event(data.get('username', ''))
             return error_response(
                 'INVALID_CREDENTIALS',
                 'نام کاربری یا رمز عبور اشتباه است.',
@@ -227,6 +228,7 @@ class LoginView(APIView):
             )
 
         if not user.is_active:
+            record_security_event(user, 'login_blocked_inactive_user')
             return error_response(
                 'USER_INACTIVE',
                 'حساب کاربری غیرفعال است.',
@@ -241,6 +243,7 @@ class LoginView(APIView):
             )
 
         if user.shop.license_status != user.shop.LicenseStatus.ACTIVE:
+            record_security_event(user, 'login_blocked_inactive_license')
             return error_response(
                 'LICENSE_NOT_ACTIVE',
                 'مجوز این فروشگاه هنوز توسط مدیر زروا فعال نشده است.',
