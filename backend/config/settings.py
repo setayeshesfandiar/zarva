@@ -48,6 +48,8 @@ ALLOWED_HOSTS = env_list(
     "localhost,127.0.0.1" if DEBUG else "",
 )
 
+DJANGO_ADMIN_ALLOWED_IPS = env_list("DJANGO_ADMIN_ALLOWED_IPS", "")
+
 if not DEBUG and not ALLOWED_HOSTS:
     raise RuntimeError(
         "DJANGO_ALLOWED_HOSTS must be configured when DEBUG=False"
@@ -100,6 +102,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "config.middleware.AdminIPRestrictionMiddleware",
     "apps.auditlog.middleware.AuditContextMiddleware",
 ]
 
