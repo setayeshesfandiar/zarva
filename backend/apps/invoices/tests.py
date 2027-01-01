@@ -1381,7 +1381,7 @@ class InvoicePreviewAPITests(InvoiceTestBase):
         self.assertEqual(invoice.status, Invoice.Status.FINALIZED)
         self.assertEqual(invoice.created_by_id, self.user.id)
 
-    def test_staff_can_reverse_finalized_invoice_for_own_shop(self):
+    def test_staff_cannot_reverse_finalized_invoice(self):
         self.user.role = 'STAFF'
         self.user.save(update_fields=['role'])
 
@@ -1394,19 +1394,14 @@ class InvoicePreviewAPITests(InvoiceTestBase):
             format='json',
         )
 
-        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.status_code, 403, response.data)
+        self.assertEqual(response.data['error']['code'], 'OWNER_REQUIRED')
 
         invoice.refresh_from_db()
-        self.assertEqual(invoice.status, Invoice.Status.REVERSED)
-        self.assertTrue(
-            InventoryMovement.objects.filter(
-                shop=self.shop,
-                source_type='INVOICE_REVERSAL',
-                source_id=invoice.id,
-            ).exists()
-        )
+        self.assertEqual(invoice.status, Invoice.Status.FINALIZED)
+        self.assertFalse(InventoryMovement.objects.filter(shop=self.shop, source_type='INVOICE_REVERSAL', source_id=invoice.id).exists())
 
-    def test_staff_can_return_finalized_invoice_for_own_shop(self):
+    def test_staff_cannot_return_finalized_invoice(self):
         self.user.role = 'STAFF'
         self.user.save(update_fields=['role'])
 
@@ -1419,19 +1414,14 @@ class InvoicePreviewAPITests(InvoiceTestBase):
             format='json',
         )
 
-        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.status_code, 403, response.data)
+        self.assertEqual(response.data['error']['code'], 'OWNER_REQUIRED')
 
         invoice.refresh_from_db()
-        self.assertEqual(invoice.status, Invoice.Status.REVERSED)
-        self.assertTrue(
-            InventoryMovement.objects.filter(
-                shop=self.shop,
-                source_type='INVOICE_REVERSAL',
-                source_id=invoice.id,
-            ).exists()
-        )
+        self.assertEqual(invoice.status, Invoice.Status.FINALIZED)
+        self.assertFalse(InventoryMovement.objects.filter(shop=self.shop, source_type='INVOICE_REVERSAL', source_id=invoice.id).exists())
 
-    def test_staff_can_correct_finalized_invoice_for_own_shop(self):
+    def test_staff_cannot_correct_finalized_invoice(self):
         self.user.role = 'STAFF'
         self.user.save(update_fields=['role'])
 
@@ -1455,16 +1445,12 @@ class InvoicePreviewAPITests(InvoiceTestBase):
             format='json',
         )
 
-        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.status_code, 403, response.data)
+        self.assertEqual(response.data['error']['code'], 'OWNER_REQUIRED')
 
         original.refresh_from_db()
-        self.assertEqual(original.status, Invoice.Status.REVERSED)
-
-        corrected = Invoice.objects.get(corrects_invoice=original)
-        self.assertEqual(corrected.shop_id, self.shop.id)
-        self.assertEqual(corrected.created_by_id, self.user.id)
-        self.assertEqual(corrected.correction_reason, 'اصلاح فاکتور توسط کارمند')
-        self.assertEqual(corrected.status, Invoice.Status.DRAFT)
+        self.assertEqual(original.status, Invoice.Status.FINALIZED)
+        self.assertFalse(Invoice.objects.filter(corrects_invoice=original).exists())
 
 
 
