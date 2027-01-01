@@ -130,11 +130,12 @@ class StaffCreateSerializer(serializers.Serializer):
     full_name = serializers.CharField(max_length=150)
 
     def validate_username(self, value):
-        if User.objects.filter(username=value).exists():
+        normalized = value.strip().lower()
+        if User.objects.filter(username__iexact=normalized).exists():
             raise serializers.ValidationError(
                 'این نام کاربری قبلاً ثبت شده است.'
             )
-        return value
+        return normalized
 
     def validate(self, attrs):
         if attrs['password'] != attrs['password_confirm']:
