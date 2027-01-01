@@ -590,6 +590,22 @@ class SecurityEventAuditTests(APITestCase):
         self.assertNotIn('access', event.changes)
         self.assertNotIn('refresh', event.changes)
 
+    def test_failed_login_is_audited_without_raw_username(self):
+        response = self.client.post(
+            '/api/v1/auth/login/',
+            {'username': 'unknown-account@example.test', 'password': 'wrong-password'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        event = AuditLog.objects.get(
+            entity_type='accounts.SecurityEvent',
+            changes__event='login_failed',
+        )
+        self.assertIsNone(event.actor_id)
+        self.assertNotIn('username', event.changes)
+        self.assertNotIn('password', event.changes)
+        self.assertEqual(len(event.changes['username_hash']), 64)
+
     def test_replacing_same_device_session_is_audited(self):
         from apps.accounts.services import issue_device_tokens
         issue_device_tokens(self.user, 'same-device', 'Browser')
