@@ -94,7 +94,7 @@ Configure HTTPS and redirect HTTP to HTTPS. The HTTPS virtual host should:
 - Do not expose the uploaded-media directory as a public Nginx location. Payment receipt images are retrieved through an authenticated, shop-scoped API endpoint.
 - Forward the original `Host` and `X-Forwarded-Proto` headers.
 - **Overwrite** `X-Forwarded-For` with Nginx's verified client address (`proxy_set_header X-Forwarded-For $remote_addr;`). Do not append an untrusted client-supplied value with `$proxy_add_x_forwarded_for`. Django REST Framework is configured with `NUM_PROXIES=1` and therefore trusts the final address in this header; this is safe only when Gunicorn is loopback-bound and Nginx overwrites the header. If a CDN/load balancer sits in front of Nginx, configure its trusted source ranges and real-IP handling before enabling this setting.
-- Restrict `/admin/` at the firewall or Nginx layer to the administrator VPN or a fixed allowlist. Django superuser checks are still required; hiding the URL alone is not access control.
+- Set `DJANGO_ADMIN_ALLOWED_IPS` to comma-separated administrator VPN IPs/CIDRs (for example `203.0.113.10/32,10.20.0.0/16`). The Django middleware denies `/admin/` by default in production when no allowlist is configured, and checks the client IP supplied by the trusted Nginx proxy. Also apply the same allowlist at the firewall/Nginx layer. Django superuser checks remain required.
 - Set a reasonable request body limit and timeouts.
 - Never expose PostgreSQL or Gunicorn directly to the public internet.
 
