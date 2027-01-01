@@ -1,4 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { useOutletContext } from "react-router-dom";
+import type { User } from "../api/auth";
 import { createGoldPrice, listGoldPrices, type GoldPrice } from "../api/goldPrice";
 import { Badge, Card, PageHeader, btnPrimary, inputClass } from "../components/ui";
 import {
@@ -10,6 +12,8 @@ import {
 } from "../utils/format";
 
 export default function GoldPricePage() {
+  const user = useOutletContext<User>();
+  const isOwner = user.role === "OWNER";
   const [prices, setPrices] = useState<GoldPrice[]>([]);
   const [input, setInput] = useState("");
   const [error, setError] = useState("");
@@ -45,9 +49,9 @@ export default function GoldPricePage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="قیمت طلا" subtitle="ثبت دستی قیمت روز" />
+      <PageHeader title="قیمت طلا" subtitle={isOwner ? "مشاهده و ثبت قیمت روز" : "مشاهده قیمت و تاریخچه"} />
 
-      <Card accent>
+      {isOwner && <Card accent>
         <form
           onSubmit={handleSubmit}
           className="flex flex-wrap items-end gap-6"
@@ -81,7 +85,7 @@ export default function GoldPricePage() {
           </button>
         </form>
         {error && <p className="mt-3 text-sm text-red-700">{error}</p>}
-      </Card>
+      </Card>}
 
       <div className="text-[13px] text-muted">
         قیمت هر معامله هنگام ثبت در سابقه همان معامله نگه داشته می‌شود و با
