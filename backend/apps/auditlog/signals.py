@@ -20,6 +20,9 @@ AUDITED_FIELDS = {
     'invoices.Invoice': ('invoice_number', 'invoice_type', 'invoice_date', 'status', 'party_id', 'total_amount', 'corrects_invoice_id'),
     'invoices.InvoiceItem': ('invoice_id', 'product_id', 'quantity', 'weight_grams', 'purity', 'total_amount'),
     'payments.Payment': ('party_id', 'invoice_id', 'direction', 'method', 'payment_method', 'amount_money', 'gold_weight_grams', 'gold_purity'),
+    # Never persist full card numbers or uploaded receipt paths in audit snapshots.
+    'payments.BankCard': ('bank_name', 'cardholder_name', 'is_default', 'is_active'),
+    'payments.DepositSubmission': ('party_id', 'bank_card_id', 'amount', 'status', 'submitted_by_id', 'reviewed_by_id', 'reviewed_at', 'rejection_reason', 'payment_id'),
     'payments.PartyOpeningBalance': ('party_id',),
     'closing.DailyClosing': ('closing_date', 'closed_by_id', 'reopened_by_id', 'reopen_reason'),
 }
@@ -33,7 +36,11 @@ def _snapshot(instance):
     fields = AUDITED_FIELDS.get(instance._meta.label)
     if not fields:
         return {}
-    return _safe({field: getattr(instance, field, None) for field in fields})
+    snapshot = {field: getattr(instance, field, None) for field in fields}
+    if instance._meta.label == 'payments.BankCard':
+        digits = ''.join(ch for ch in instance.card_number if ch.isdigit())
+        snapshot['card_last4'] = digits[-4:]
+    return _safe(snapshot)
 
 
 def _shop_id(instance):
