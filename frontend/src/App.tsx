@@ -1,4 +1,5 @@
-import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate, Outlet, useOutletContext } from "react-router-dom";
+import type { User } from "./api/auth";
 import LandingPage from "./pages/LandingPage";
 import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
@@ -36,6 +37,11 @@ const BUILT = [
   "/staff",
 ];
 
+function OwnerOnly() {
+  const user = useOutletContext<User>();
+  return user.role === "OWNER" ? <Outlet /> : <Navigate to="/dashboard" replace />;
+}
+
 export default function App() {
   return (
     <Routes>
@@ -56,9 +62,11 @@ export default function App() {
         <Route path="/parties/:id" element={<AccountPage />} />
         <Route path="/payments" element={<PaymentsPage />} />
         <Route path="/reports" element={<ReportsPage />} />
-        <Route path="/daily-closing" element={<DailyClosingPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/staff" element={<StaffPage />} />
+        <Route element={<OwnerOnly />}>
+          <Route path="/daily-closing" element={<DailyClosingPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/staff" element={<StaffPage />} />
+        </Route>
         {NAV.filter((n) => !BUILT.includes(n.to)).map((n) => (
           <Route
             key={n.to}
