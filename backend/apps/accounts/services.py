@@ -2,6 +2,7 @@
 from django.db import transaction
 from django.utils import timezone
 import uuid
+import hashlib
 
 from apps.auditlog.context import get_audit_context
 from apps.auditlog.models import AuditLog
@@ -70,4 +71,25 @@ def record_security_event(user, event, session_id=None, details=None):
         request_method=context.get('method', ''),
         request_path=context.get('path', ''),
         ip_address=context.get('ip_address') or None,
+    )
+
+
+def record_failed_login_event(username):
+    """Record failed authentication without storing the submitted username or password."""
+    context = get_audit_context()
+    normalized = str(username or "").strip().casefold()
+    username_hash = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+    AuditLog.objects.create(
+        shop_id=None,
+        actor=None,
+        action=AuditLog.Action.CREATE,
+        entity_type="accounts.SecurityEvent",
+        entity_id=str(uuid.uuid4()),
+        changes={
+            "event": "login_failed",
+            "username_hash": username_hash,
+        },
+        request_method=context.get("method", ""),
+        request_path=context.get("path", ""),
+        ip_address=context.get("ip_address") or None,
     )
