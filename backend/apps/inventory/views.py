@@ -470,6 +470,9 @@ class InventoryOpeningBalanceView(APIView):
 
     @transaction.atomic
     def post(self, request):
+        if request.user.role != 'OWNER':
+            return error_response('OWNER_REQUIRED', 'فقط مالک می‌تواند موجودی اولیه ثبت کند.', status_code=status.HTTP_403_FORBIDDEN)
+
         shop_id = request.user.shop_id
 
         if not shop_id:
