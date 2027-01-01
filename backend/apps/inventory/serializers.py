@@ -132,6 +132,24 @@ class InventoryAdjustmentSerializer(serializers.Serializer):
         trim_whitespace=True
     )
 
+    def validate(self, attrs):
+        quantity_change = attrs['quantity_change']
+        weight_change = attrs['weight_change_grams']
+
+        if quantity_change == 0 and weight_change == 0:
+            raise serializers.ValidationError(
+                'اصلاح موجودی باید حداقل تعداد یا وزن را تغییر دهد.'
+            )
+        if quantity_change > 0 and weight_change <= 0:
+            raise serializers.ValidationError({
+                'weight_change_grams': 'با افزایش تعداد، وزن نیز باید افزایش یابد.'
+            })
+        if quantity_change < 0 and weight_change >= 0:
+            raise serializers.ValidationError({
+                'weight_change_grams': 'با کاهش تعداد، وزن نیز باید کاهش یابد.'
+            })
+        return attrs
+
     def validate_reason(self, value):
         if not value.strip():
             raise serializers.ValidationError(
