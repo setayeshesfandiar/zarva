@@ -1160,7 +1160,9 @@ class InvoicePreviewAPITests(InvoiceTestBase):
             format='json',
         )
         self.assertEqual(response.status_code, 201, response.data)
-        item = InvoiceItem.objects.get(invoice_id=response.data['data']['id'])
+        invoice = Invoice.objects.get(pk=response.data['data']['id'])
+        finalize_invoice(invoice.id, self.user)
+        item = InvoiceItem.objects.get(invoice=invoice)
         self.assertEqual(item.product.quantity, 2)
         self.assertEqual(item.product.weight_grams, Decimal('2.500'))
 
