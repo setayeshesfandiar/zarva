@@ -1421,6 +1421,65 @@ class DepositApprovalApiTests(TestCase):
         self.assertEqual(self.DepositSubmission.objects.get(pk=submission_id).status, self.DepositSubmission.Status.REJECTED)
         self.assertEqual(Payment.objects.count(), 0)
 
+    def test_deposit_submission_and_review_are_audited(self):
+        from apps.auditlog.models import AuditLog
+
+        response = self.submit()
+        submission_id = response.data["data"]["id"]
+        self.client.force_authenticate(self.owner)
+        approved = self.client.post(
+            f"/api/v1/deposit-submissions/{submission_id}/review/",
+            {"action": "approve"},
+            format="json",
+        )
+        self.assertEqual(approved.status_code, 200)
+
+        events = AuditLog.objects.filter(
+            entity_type="payments.DepositSubmission",
+            entity_id=str(submission_id),
+        )
+        self.assertTrue(events.filter(action=AuditLog.Action.CREATE).exists())
+        approval = events.filter(action=AuditLog.Action.UPDATE).latest("created_at")
+        self.assertEqual(approval.changes["status"]["after"], "APPROVED")
+        self.assertIn("bank_card_id", approval.changes)
+
+    def test_bank_card_audit_never_stores_full_card_number(self):
+        from apps.auditlog.models import AuditLog
+
+        response = self.client.post("/api/v1/bank-cards/", {
+            "bank_name": "ملت",
+            "cardholder_name": "مالک",
+            "card_number": "6037991234567890",
+            "is_default": True,
+        }, format="json")
+        self.assertEqual(response.status_code, 403)  # STAFF cannot create cards.
+
+        self.client.force_authenticate(self.owner)
+        response = self.client.post("/api/v1/bank-cards/", {
+            "bank_name": "ملت",
+            "cardholder_name": "مالک",
+            "card_number": "6037991234567890",
+            "is_default": True,
+        }, format="json")
+        self.assertEqual(response.status_code, 201)
+        event = AuditLog.objects.filter(
+            entity_type="payments.BankCard",
+            entity_id=str(response.data["data"]["id"]),
+            action=AuditLog.Action.CREATE,
+        ).latest("created_at")
+        self.assertEqual(event.changes["after"]["card_last4"], "7890")
+        self.assertNotIn("card_number", event.changes["after"])
+
+    def test_invalid_luhn_card_number_is_rejected(self):
+        self.client.force_authenticate(self.owner)
+        response = self.client.post("/api/v1/bank-cards/", {
+            "bank_name": "ملت",
+            "cardholder_name": "مالک",
+            "card_number": "6037991234567891",
+            "is_default": False,
+        }, format="json")
+        self.assertEqual(response.status_code, 400)
+
     def test_staff_cannot_manage_bank_cards(self):
         self.client.force_authenticate(self.staff)
         response = self.client.post("/api/v1/bank-cards/", {
