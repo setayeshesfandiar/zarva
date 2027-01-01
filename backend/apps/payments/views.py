@@ -453,6 +453,9 @@ class PaymentReverseView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, payment_id):
+        if request.user.role != 'OWNER':
+            return Response({'error': {'code': 'OWNER_REQUIRED', 'message': 'فقط مالک می‌تواند پرداخت را برگشت بزند.', 'details': {}}}, status=status.HTTP_403_FORBIDDEN)
+
 
         payment = get_object_or_404(
             Payment,
