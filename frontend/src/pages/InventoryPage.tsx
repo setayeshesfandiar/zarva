@@ -10,7 +10,8 @@ import {
 import { messageFor } from "../api/errors";
 import { Badge, Card, PageHeader, btnPrimary } from "../components/ui";
 import { formatDate, formatWeight, normalizeNumber } from "../utils/format";
-import { Link } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
+import type { User } from "../api/auth";
 
 type Filter = "ALL" | Category;
 
@@ -49,6 +50,8 @@ function matches(i: InventoryItem, q: string): boolean {
 }
 
 export default function InventoryPage() {
+  const user = useOutletContext<User>();
+  const isOwner = user.role === "OWNER";
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -133,18 +136,18 @@ export default function InventoryPage() {
             <button type="button" onClick={exportCsv} className="rounded-xl border border-sand px-4 py-2.5 text-sm font-medium">
               خروجی CSV
             </button>
-            <button
+            {isOwner && <button
               type="button"
               onClick={() => setShowCreate((value) => !value)}
               className={btnPrimary}
             >
-              {showCreate ? "بستن فرم" : "ثبت قطعه جدید"}
-            </button>
+              {showCreate ? "بستن فرم" : "ثبت موجودی اولیه"}
+            </button>}
           </div>
         }
       />
 
-      {showCreate && (
+      {isOwner && showCreate && (
         <Card compact>
           <form onSubmit={submitNewItem} className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <label className="flex flex-col gap-1.5 text-sm">
