@@ -10,7 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.parsers import MultiPartParser, FormParser
-from django.db import transaction
+from django.db import transaction, IntegrityError
 from django.core.exceptions import ValidationError
 from django.http import FileResponse, Http404
 from pathlib import Path
@@ -544,12 +544,15 @@ class BankCardListCreateView(APIView):
             return Response({'error': 'فقط مالک می‌تواند کارت بانکی ثبت کند.'}, status=status.HTTP_403_FORBIDDEN)
         serializer = BankCardSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
-        with transaction.atomic():
-            if serializer.validated_data.get('is_default'):
-                for existing in BankCard.objects.select_for_update().filter(shop_id=request.user.shop_id, is_default=True):
-                    existing.is_default = False
-                    existing.save(update_fields=['is_default'])
-            card = serializer.save(shop_id=request.user.shop_id, created_by=request.user)
+        try:
+            with transaction.atomic():
+                if serializer.validated_data.get('is_default'):
+                    for existing in BankCard.objects.select_for_update().filter(shop_id=request.user.shop_id, is_default=True):
+                        existing.is_default = False
+                        existing.save(update_fields=['is_default'])
+                card = serializer.save(shop_id=request.user.shop_id, created_by=request.user)
+        except IntegrityError:
+            return Response({'error': {'code': 'DUPLICATE_BANK_CARD', 'message': 'این شماره کارت قبلاً برای فروشگاه ثبت شده است.', 'details': {}}}, status=status.HTTP_409_CONFLICT)
         return Response({'data': BankCardSerializer(card, context={'request': request}).data}, status=status.HTTP_201_CREATED)
 
 
@@ -562,12 +565,15 @@ class BankCardDetailView(APIView):
         card = get_object_or_404(BankCard, pk=card_id, shop_id=request.user.shop_id)
         serializer = BankCardSerializer(card, data=request.data, partial=True, context={'request': request})
         serializer.is_valid(raise_exception=True)
-        with transaction.atomic():
-            if serializer.validated_data.get('is_default'):
-                for existing in BankCard.objects.select_for_update().filter(shop_id=request.user.shop_id, is_default=True).exclude(pk=card.pk):
-                    existing.is_default = False
-                    existing.save(update_fields=['is_default'])
-            card = serializer.save()
+        try:
+            with transaction.atomic():
+                if serializer.validated_data.get('is_default'):
+                    for existing in BankCard.objects.select_for_update().filter(shop_id=request.user.shop_id, is_default=True).exclude(pk=card.pk):
+                        existing.is_default = False
+                        existing.save(update_fields=['is_default'])
+                card = serializer.save()
+        except IntegrityError:
+            return Response({'error': {'code': 'DUPLICATE_BANK_CARD', 'message': 'این شماره کارت قبلاً برای فروشگاه ثبت شده است.', 'details': {}}}, status=status.HTTP_409_CONFLICT)
         return Response({'data': BankCardSerializer(card, context={'request': request}).data})
 
     def delete(self, request, card_id):
