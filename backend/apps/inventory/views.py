@@ -201,6 +201,9 @@ class ProductDetailView(APIView):
 
     @transaction.atomic
     def patch(self, request, product_id):
+        if request.user.role != 'OWNER':
+            return error_response('OWNER_REQUIRED', 'فقط مالک می‌تواند مشخصات محصول را ویرایش کند.', status_code=status.HTTP_403_FORBIDDEN)
+
         if not request.user.shop_id:
             return error_response(
                 'SHOP_REQUIRED',
