@@ -31,6 +31,8 @@ class GoldRateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 'نرخ هر گرم طلا باید بیشتر از صفر باشد.'
             )
+        if value > 100000000:
+            raise serializers.ValidationError('نرخ هر گرم از سقف مجاز بیشتر است.')
         return value
 
     def validate_karat(self, value):

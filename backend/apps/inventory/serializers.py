@@ -120,17 +120,37 @@ class InventoryAdjustmentSerializer(serializers.Serializer):
 
     product_id = serializers.IntegerField(min_value=1)
 
-    quantity_change = serializers.IntegerField()
+    quantity_change = serializers.IntegerField(min_value=-100000, max_value=100000)
 
     weight_change_grams = serializers.DecimalField(
         max_digits=14,
-        decimal_places=3
+        decimal_places=3,
+        min_value=Decimal('-100000'),
+        max_value=Decimal('100000'),
     )
 
     reason = serializers.CharField(
         allow_blank=False,
         trim_whitespace=True
     )
+
+    def validate(self, attrs):
+        quantity_change = attrs['quantity_change']
+        weight_change = attrs['weight_change_grams']
+
+        if quantity_change == 0 and weight_change == 0:
+            raise serializers.ValidationError(
+                'اصلاح موجودی باید حداقل تعداد یا وزن را تغییر دهد.'
+            )
+        if quantity_change > 0 and weight_change <= 0:
+            raise serializers.ValidationError({
+                'weight_change_grams': 'با افزایش تعداد، وزن نیز باید افزایش یابد.'
+            })
+        if quantity_change < 0 and weight_change >= 0:
+            raise serializers.ValidationError({
+                'weight_change_grams': 'با کاهش تعداد، وزن نیز باید کاهش یابد.'
+            })
+        return attrs
 
     def validate_reason(self, value):
         if not value.strip():
@@ -151,10 +171,11 @@ class InventoryOpeningBalanceSerializer(serializers.Serializer):
     weight_grams = serializers.DecimalField(
         max_digits=12,
         decimal_places=3,
-        min_value=Decimal('0.001')
+        min_value=Decimal('0.001'),
+        max_value=Decimal('100000'),
     )
 
-    quantity = serializers.IntegerField(min_value=1)
+    quantity = serializers.IntegerField(min_value=1, max_value=100000)
 
     ownership_type = serializers.ChoiceField(
         choices=InventoryItem.OwnershipType.choices,

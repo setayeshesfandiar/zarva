@@ -3,6 +3,12 @@ from django.core.validators import MinValueValidator, MaxValueValidator
 
 
 class Shop(models.Model):
+    class LicenseStatus(models.TextChoices):
+        PENDING = 'PENDING', 'در انتظار تأیید'
+        ACTIVE = 'ACTIVE', 'فعال'
+        REJECTED = 'REJECTED', 'رد شده'
+        SUSPENDED = 'SUSPENDED', 'مسدود'
+
     name = models.CharField(max_length=150)
     owner_name = models.CharField(max_length=150, blank=True, default='')
     phone = models.CharField(max_length=20, blank=True, null=True)
@@ -36,6 +42,15 @@ class Shop(models.Model):
     )
 
     is_active = models.BooleanField(default=True)
+    license_status = models.CharField(
+        max_length=12,
+        choices=LicenseStatus.choices,
+        default=LicenseStatus.ACTIVE,
+        db_index=True,
+    )
+    license_approved_at = models.DateTimeField(null=True, blank=True)
+    license_approved_by = models.CharField(max_length=150, blank=True, default='')
+    license_admin_note = models.TextField(blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

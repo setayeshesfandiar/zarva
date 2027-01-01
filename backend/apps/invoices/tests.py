@@ -1,9 +1,18 @@
 ﻿
 from decimal import Decimal
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+from django.db import close_old_connections, connection
+from django.test import TransactionTestCase, skipUnlessDBFeature
+
+from datetime import timedelta
+
 from django.contrib.auth import get_user_model
 from django.db.models import Sum
 from django.test import SimpleTestCase, TestCase
+from django.utils import timezone
 
 from rest_framework.test import APIClient
 
@@ -20,6 +29,8 @@ from apps.invoices.services import (
 )
 from apps.payments.models import Payment, PartyLedgerEntry
 from apps.payments.services import create_payment, reverse_payment
+from apps.closing.models import DailyClosing
+from apps.invoices.serializers import InvoiceCreateSerializer
 
 
 # =========================================================
@@ -212,6 +223,23 @@ class InvoiceTestBase(TestCase):
 
 class InvoiceFinalizeIntegrationTests(InvoiceTestBase):
 
+    def test_finalize_is_rejected_after_invoice_day_is_closed(self):
+        invoice = self.create_invoice()
+        DailyClosing.objects.create(
+            shop=self.shop,
+            closing_date=invoice.invoice_date,
+            closed_by=self.user,
+        )
+
+        with self.assertRaises(ValueError):
+            finalize_invoice(invoice.id, self.user)
+
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.status, Invoice.Status.DRAFT)
+        self.assertFalse(InventoryMovement.objects.filter(
+            source_type='INVOICE', source_id=invoice.id
+        ).exists())
+
     def test_finalize_sale_updates_inventory_and_money_ledger_only(self):
         invoice = self.create_invoice()
 
@@ -393,6 +421,66 @@ class InvoiceFinalizeIntegrationTests(InvoiceTestBase):
 # =========================================================
 
 class InvoiceReverseIntegrationTests(InvoiceTestBase):
+
+    def test_serializer_cannot_create_invoice_for_closed_day(self):
+        closed_day = timezone.localdate() - timedelta(days=1)
+        DailyClosing.objects.create(
+            shop=self.shop,
+            closing_date=closed_day,
+            closed_by=self.user,
+        )
+        serializer = InvoiceCreateSerializer(
+            context={'request': type('Request', (), {'user': self.user})()}
+        )
+
+        with self.assertRaises(Exception) as exc:
+            serializer.create({
+                'invoice_type': Invoice.InvoiceType.PURCHASE,
+                'invoice_date': closed_day,
+                'items': [],
+            })
+
+        self.assertIn('این روز بسته شده', str(exc.exception))
+        self.assertFalse(Invoice.objects.filter(invoice_date=closed_day).exists())
+
+    def test_reverse_is_rejected_after_day_is_closed(self):
+        invoice = self.create_invoice()
+        invoice.status = Invoice.Status.FINALIZED
+        invoice.save(update_fields=['status'])
+        DailyClosing.objects.create(
+            shop=self.shop,
+            closing_date=timezone.localdate(),
+            closed_by=self.user,
+        )
+
+        with self.assertRaises(ValueError):
+            reverse_invoice(invoice.id, self.user, 'ابطال آزمایشی')
+
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.status, Invoice.Status.FINALIZED)
+        self.assertFalse(InventoryMovement.objects.filter(
+            source_type='INVOICE_REVERSAL', source_id=invoice.id
+        ).exists())
+
+    def test_reverse_is_rejected_when_original_invoice_day_is_closed(self):
+        invoice = self.create_invoice()
+        invoice.status = Invoice.Status.FINALIZED
+        invoice.invoice_date = timezone.localdate() - timedelta(days=1)
+        invoice.save(update_fields=['status', 'invoice_date'])
+        DailyClosing.objects.create(
+            shop=self.shop,
+            closing_date=invoice.invoice_date,
+            closed_by=self.user,
+        )
+
+        with self.assertRaises(ValueError):
+            reverse_invoice(invoice.id, self.user, 'ابطال فاکتور روز بسته‌شده')
+
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.status, Invoice.Status.FINALIZED)
+        self.assertFalse(InventoryMovement.objects.filter(
+            source_type='INVOICE_REVERSAL', source_id=invoice.id
+        ).exists())
 
     def test_reverse_sale_restores_inventory_and_ledger(self):
         invoice = self.create_invoice()
@@ -579,6 +667,78 @@ class InvoiceSettlementIntegrationTests(InvoiceTestBase):
 
         self.assertTrue(created)
         return payment
+
+    def test_purchase_sale_payment_and_reversal_complete_lifecycle(self):
+        purchase = self.create_invoice(
+            invoice_type=Invoice.InvoiceType.PURCHASE,
+            opening_quantity=0,
+            opening_weight='0.000',
+            invoice_number='LIFECYCLE-PURCHASE-001',
+        )
+        finalize_invoice(purchase.id, self.user)
+
+        quantity_after_purchase, weight_after_purchase = self.inventory_totals()
+        self.assertEqual(quantity_after_purchase, 1)
+        self.assertEqual(weight_after_purchase, Decimal('5.000'))
+
+        sale = self.create_invoice(
+            invoice_type=Invoice.InvoiceType.SALE,
+            opening_quantity=0,
+            opening_weight='0.000',
+            invoice_number='LIFECYCLE-SALE-001',
+        )
+        finalize_invoice(sale.id, self.user)
+
+        quantity_after_sale, weight_after_sale = self.inventory_totals()
+        self.assertEqual(quantity_after_sale, 0)
+        self.assertEqual(weight_after_sale, Decimal('0.000'))
+
+        payment = self.create_linked_payment(
+            sale,
+            amount_money=Decimal('50248175.00'),
+        )
+        self.assertEqual(
+            get_invoice_settlement(sale)['settlement_status'],
+            'PAID',
+        )
+
+        reverse_payment(
+            payment_id=payment.id,
+            user=self.user,
+            reason='برگشت پرداخت در تست چرخه کامل',
+        )
+        self.assertEqual(
+            get_invoice_settlement(sale)['settlement_status'],
+            'UNPAID',
+        )
+
+        reversed_sale = reverse_invoice(
+            sale.id,
+            self.user,
+            reason='ابطال فروش در تست چرخه کامل',
+        )
+        self.assertEqual(reversed_sale.status, Invoice.Status.REVERSED)
+
+        final_quantity, final_weight = self.inventory_totals()
+        self.assertEqual(final_quantity, 1)
+        self.assertEqual(final_weight, Decimal('5.000'))
+
+        self.assertEqual(
+            PartyLedgerEntry.objects.filter(
+                reversal_of__invoice=sale,
+                reversal_of__entry_type=PartyLedgerEntry.EntryType.INVOICE,
+                entry_type=PartyLedgerEntry.EntryType.REVERSAL,
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            PartyLedgerEntry.objects.filter(
+                reversal_of__payment=payment,
+                reversal_of__entry_type=PartyLedgerEntry.EntryType.PAYMENT,
+                entry_type=PartyLedgerEntry.EntryType.REVERSAL,
+            ).count(),
+            1,
+        )
 
     def test_partial_money_payment_updates_settlement(self):
         invoice = self.create_invoice()
@@ -890,6 +1050,46 @@ class InvoiceAPICrossShopIsolationTests(InvoiceTestBase):
             Invoice.Status.FINALIZED,
         )
 
+    def test_other_shop_cannot_return_invoice(self):
+        finalize_invoice(self.invoice.id, self.user)
+        movement_count = InventoryMovement.objects.filter(
+            source_id=self.invoice.id,
+            source_type='INVOICE_REVERSAL',
+        ).count()
+
+        response = self.client.post(
+            f'{self.invoice_url}return/',
+            {'reason': 'تلاش برای مرجوعی بین فروشگاه‌ها'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.status, Invoice.Status.FINALIZED)
+        self.assertEqual(
+            InventoryMovement.objects.filter(
+                source_id=self.invoice.id,
+                source_type='INVOICE_REVERSAL',
+            ).count(),
+            movement_count,
+        )
+
+    def test_other_shop_cannot_correct_invoice(self):
+        finalize_invoice(self.invoice.id, self.user)
+
+        response = self.client.post(
+            f'{self.invoice_url}correction/',
+            {},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.status, Invoice.Status.FINALIZED)
+        self.assertFalse(
+            Invoice.objects.filter(corrects_invoice=self.invoice).exists()
+        )
+
 
 class InvoicePreviewAPITests(InvoiceTestBase):
 
@@ -907,6 +1107,64 @@ class InvoicePreviewAPITests(InvoiceTestBase):
             karat=18,
             created_by=self.user,
         )
+
+    def test_invoice_preview_rejects_future_invoice_date(self):
+        response = self.client.post(
+            '/api/v1/invoices/preview/',
+            {
+                'invoice_type': 'SALE',
+                'invoice_date': '2099-01-01',
+                'party_id': self.party.id,
+                'items': [{
+                    'product_id': self.product.id,
+                    'quantity': 1,
+                    'weight_grams': '5.000',
+                }],
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('invoice_date', response.data['error']['details'])
+
+    def test_invoice_preview_rejects_weight_that_could_overflow_money_fields(self):
+        response = self.client.post(
+            '/api/v1/invoices/preview/',
+            {
+                'invoice_type': 'SALE',
+                'party_id': self.party.id,
+                'items': [{
+                    'product_id': self.product.id,
+                    'quantity': 1,
+                    'weight_grams': '100001.000',
+                }],
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('items', response.data['error']['details'])
+
+    def test_purchase_product_stores_per_piece_weight(self):
+        response = self.client.post(
+            '/api/v1/invoices/',
+            {
+                'invoice_type': 'PURCHASE',
+                'party_id': self.party.id,
+                'items': [{
+                    'item_name': 'قطعات خریداری‌شده',
+                    'category': 'MELTED_GOLD',
+                    'purity': 750,
+                    'quantity': 2,
+                    'weight_grams': '5.000',
+                }],
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        invoice = Invoice.objects.get(pk=response.data['data']['id'])
+        finalize_invoice(invoice.id, self.user)
+        item = InvoiceItem.objects.get(invoice=invoice)
+        self.assertEqual(item.product.quantity, 2)
+        self.assertEqual(item.product.weight_grams, Decimal('2.500'))
 
     def test_sale_preview_uses_shop_formula_without_writing(self):
         response = self.client.post(
@@ -952,6 +1210,37 @@ class InvoicePreviewAPITests(InvoiceTestBase):
         self.assertEqual(totals['profit_total'], '0.00')
         self.assertEqual(totals['tax_total'], '0.00')
         self.assertEqual(totals['total_amount'], '42500000.00')
+
+    def test_purchase_custom_price_is_persisted_in_invoice_snapshot(self):
+        response = self.client.post(
+            '/api/v1/invoices/',
+            {
+                'invoice_type': 'PURCHASE',
+                'party_id': self.party.id,
+                'items': [{
+                    'item_name': 'طلای خرید توافقی',
+                    'category': 'MELTED_GOLD',
+                    'purity': 750,
+                    'quantity': 1,
+                    'weight_grams': '5.000',
+                    'purchase_price_per_gram': '8000000.00',
+                }],
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        item = response.data['data']['items'][0]
+        self.assertEqual(item['purchase_price_per_gram'], '8000000.00')
+        self.assertEqual(item['base_amount'], '40000000.00')
+        self.assertEqual(item['total_amount'], '40000000.00')
+
+        invoice = Invoice.objects.get(id=response.data['data']['id'])
+        stored_item = invoice.items.get()
+        self.assertEqual(
+            stored_item.calculation_snapshot['purchase_price_per_gram'],
+            '8000000.00',
+        )
 
     def test_preview_requires_gold_rate(self):
         GoldRate.objects.all().delete()
@@ -1107,3 +1396,223 @@ class InvoicePreviewAPITests(InvoiceTestBase):
 
         self.assertEqual(response.status_code, 400)
         self.assertIn('wage_percent', response.data['error']['details']['items'][0])
+
+
+    def test_staff_can_create_and_finalize_invoice_for_own_shop(self):
+        self.user.role = 'STAFF'
+        self.user.save(update_fields=['role'])
+
+        InventoryMovement.objects.create(
+            shop=self.shop,
+            product=self.product,
+            movement_type=InventoryMovement.MovementType.OPENING_BALANCE,
+            quantity_change=1,
+            weight_change_grams='5.000',
+            created_by=self.user,
+        )
+
+        response = self.client.post(
+            '/api/v1/invoices/',
+            {
+                'invoice_type': 'SALE',
+                'party_id': self.party.id,
+                'items': [{
+                    'product_id': self.product.id,
+                    'quantity': 1,
+                    'weight_grams': '5.000',
+                }],
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        invoice_id = response.data['data']['id']
+
+        finalize_response = self.client.post(
+            f'/api/v1/invoices/{invoice_id}/finalize/',
+            {},
+            format='json',
+        )
+
+        self.assertEqual(finalize_response.status_code, 200, finalize_response.data)
+        invoice = Invoice.objects.get(pk=invoice_id, shop=self.shop)
+        self.assertEqual(invoice.status, Invoice.Status.FINALIZED)
+        self.assertEqual(invoice.created_by_id, self.user.id)
+
+    def test_staff_cannot_reverse_finalized_invoice(self):
+        self.user.role = 'STAFF'
+        self.user.save(update_fields=['role'])
+
+        invoice = self.create_invoice()
+        finalize_invoice(invoice.id, self.user)
+
+        response = self.client.post(
+            f'/api/v1/invoices/{invoice.id}/reverse/',
+            {'reason': 'ابطال فاکتور توسط کارمند'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 403, response.data)
+        self.assertEqual(response.data['error']['code'], 'OWNER_REQUIRED')
+
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.status, Invoice.Status.FINALIZED)
+        self.assertFalse(InventoryMovement.objects.filter(shop=self.shop, source_type='INVOICE_REVERSAL', source_id=invoice.id).exists())
+
+    def test_staff_cannot_return_finalized_invoice(self):
+        self.user.role = 'STAFF'
+        self.user.save(update_fields=['role'])
+
+        invoice = self.create_invoice()
+        finalize_invoice(invoice.id, self.user)
+
+        response = self.client.post(
+            f'/api/v1/invoices/{invoice.id}/return/',
+            {'reason': 'مرجوعی توسط کارمند'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 403, response.data)
+        self.assertEqual(response.data['error']['code'], 'OWNER_REQUIRED')
+
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.status, Invoice.Status.FINALIZED)
+        self.assertFalse(InventoryMovement.objects.filter(shop=self.shop, source_type='INVOICE_REVERSAL', source_id=invoice.id).exists())
+
+    def test_staff_cannot_correct_finalized_invoice(self):
+        self.user.role = 'STAFF'
+        self.user.save(update_fields=['role'])
+
+        original = self.create_invoice()
+        finalize_invoice(original.id, self.user)
+
+        response = self.client.post(
+            f'/api/v1/invoices/{original.id}/correction/',
+            {
+                'reason': 'اصلاح فاکتور توسط کارمند',
+                'replacement': {
+                    'invoice_type': 'SALE',
+                    'party_id': self.party.id,
+                    'items': [{
+                        'product_id': self.product.id,
+                        'quantity': 1,
+                        'weight_grams': '5.000',
+                    }],
+                },
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 403, response.data)
+        self.assertEqual(response.data['error']['code'], 'OWNER_REQUIRED')
+
+        original.refresh_from_db()
+        self.assertEqual(original.status, Invoice.Status.FINALIZED)
+        self.assertFalse(Invoice.objects.filter(corrects_invoice=original).exists())
+
+
+
+@skipUnlessDBFeature('has_select_for_update')
+class ConcurrentInvoiceFinalizationTests(TransactionTestCase):
+    reset_sequences = True
+
+    def setUp(self):
+        User = get_user_model()
+        self.shop = Shop.objects.create(
+            name='فروشگاه نهایی‌سازی هم‌زمان',
+            default_karat=18,
+        )
+        self.user = User.objects.create_user(
+            username='concurrent_invoice_owner',
+            password='TestPassword123!',
+            full_name='مالک تست',
+            shop=self.shop,
+            role='OWNER',
+        )
+        self.party = Party.objects.create(
+            shop=self.shop,
+            full_name='مشتری تست',
+            roles=['CUSTOMER'],
+        )
+        self.product = InventoryItem.objects.create(
+            shop=self.shop,
+            name='انگشتر موجودی‌دار',
+            category=InventoryItem.Category.NEW_GOLD,
+            purity=750,
+            weight_grams='5.000',
+            quantity=1,
+            ownership_type=InventoryItem.OwnershipType.SHOP_OWNED,
+        )
+        InventoryMovement.objects.create(
+            shop=self.shop,
+            product=self.product,
+            movement_type=InventoryMovement.MovementType.OPENING_BALANCE,
+            quantity_change=1,
+            weight_change_grams='5.000',
+            created_by=self.user,
+        )
+        self.invoice = Invoice.objects.create(
+            shop=self.shop,
+            invoice_number='CONCURRENT-FINALIZE-001',
+            invoice_type=Invoice.InvoiceType.SALE,
+            party=self.party,
+            created_by=self.user,
+            subtotal='42500000.00',
+            wage_total='4250000.00',
+            profit_total='3272500.00',
+            tax_total='225675.00',
+            total_amount='50248175.00',
+        )
+        InvoiceItem.objects.create(
+            invoice=self.invoice,
+            product=self.product,
+            quantity=1,
+            weight_grams='5.000',
+            purity=750,
+            rate_per_gram='8500000.00',
+            base_amount='42500000.00',
+            wage_percent='10.00',
+            wage_amount='4250000.00',
+            profit_percent='7.00',
+            profit_amount='3272500.00',
+            tax_percent='3.00',
+            tax_amount='225675.00',
+            total_amount='50248175.00',
+        )
+
+    def _finalize(self, barrier):
+        close_old_connections()
+        try:
+            user = get_user_model().objects.get(pk=self.user.pk)
+            barrier.wait(timeout=10)
+            try:
+                finalize_invoice(self.invoice.pk, user)
+                return 'success'
+            except ValueError:
+                return 'conflict'
+        finally:
+            connection.close()
+
+    def test_concurrent_finalize_has_exactly_one_accounting_effect(self):
+        barrier = Barrier(2)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [
+                executor.submit(self._finalize, barrier)
+                for _ in range(2)
+            ]
+            results = sorted(future.result(timeout=30) for future in futures)
+
+        self.assertEqual(results, ['conflict', 'success'])
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.status, Invoice.Status.FINALIZED)
+        self.assertEqual(
+            InventoryMovement.objects.filter(
+                source_type='INVOICE',
+                source_id=self.invoice.pk,
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            PartyLedgerEntry.objects.filter(invoice=self.invoice).count(),
+            1,
+        )

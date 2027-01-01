@@ -8,6 +8,7 @@ export const NAV = [
   { to: "/invoices", label: "فاکتورها" },
   { to: "/payments", label: "پرداخت‌ها" },
   { to: "/reports", label: "گزارش‌ها" },
-  { to: "/daily-closing", label: "بستن روز" },
-  { to: "/settings", label: "تنظیمات" },
+  { to: "/daily-closing", label: "بستن روز", ownerOnly: true },
+  { to: "/settings", label: "تنظیمات", ownerOnly: true },
+  { to: "/staff", label: "مدیریت کارکنان", ownerOnly: true },
 ];

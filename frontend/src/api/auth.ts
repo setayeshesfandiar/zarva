@@ -19,10 +19,12 @@ export interface RegisterInput {
   address: string;
 }
 
-interface Session {
-  access: string;
-  refresh: string;
-  user: User;
+type Session = User;
+
+export interface RegistrationResult {
+  message: string;
+  status: string;
+  username: string;
 }
 
 const DEVICE_ID_KEY = "zarva_device_id";
@@ -53,14 +55,17 @@ function getDeviceName(): string {
   return "مرورگر وب";
 }
 
-function saveSession(s: Session) {
-  localStorage.setItem("access", s.access);
-  localStorage.setItem("refresh", s.refresh);
-  localStorage.setItem("user", JSON.stringify(s.user));
+function saveSession(user: User) {
+  // Remove tokens left by pre-HttpOnly versions of the app.
+  localStorage.removeItem("access");
+  localStorage.removeItem("refresh");
+  // JWTs live only in HttpOnly cookies; JavaScript stores user display data only.
+  localStorage.setItem("user", JSON.stringify(user));
 }
 
 // توکن قدیمی یا منقضی و کش تنظیمات مغازه قبلی نباید باقی بمانند
 function dropTokens() {
+  // Remove legacy tokens left by older frontend versions.
   localStorage.removeItem("access");
   localStorage.removeItem("refresh");
   localStorage.removeItem("user");
@@ -80,7 +85,7 @@ export async function login(username: string, password: string) {
         details: {},
       });
     }
-    data = { access: "mock-access", refresh: "mock-refresh", user: MOCK_USER };
+    data = MOCK_USER;
   } else {
     data = await api<Session>("/auth/login/", {
       method: "POST",
@@ -94,45 +99,31 @@ export async function login(username: string, password: string) {
   }
 
   saveSession(data);
-  return data.user;
+  return data;
 }
 
-export async function register(input: RegisterInput) {
+export async function register(input: RegisterInput): Promise<RegistrationResult> {
   dropTokens();
-  let data: Session;
 
   if (USE_MOCK_AUTH) {
     await new Promise((r) => setTimeout(r, 600));
-    data = {
-      access: "mock-access",
-      refresh: "mock-refresh",
-      user: {
-        id: 2,
-        username: input.username,
-        full_name: input.full_name,
-        role: "OWNER",
-        shop_id: 2,
-      },
+    return {
+      message: "درخواست ثبت‌نام ثبت شد و پس از بررسی مدیر زروا اطلاع‌رسانی می‌شود.",
+      status: "PENDING",
+      username: input.username,
     };
-  } else {
-    data = await api<Session>("/auth/register/", {
-      method: "POST",
-      body: JSON.stringify({
-        ...input,
-        device_id: getDeviceId(),
-        device_name: getDeviceName(),
-      }),
-    });
   }
 
-  saveSession(data);
-  return data.user;
+  return api<RegistrationResult>("/auth/register/", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 }
 
 export async function getMe(): Promise<User> {
   if (USE_MOCK_AUTH) {
     const saved = localStorage.getItem("user");
-    if (!localStorage.getItem("access") || !saved) {
+    if (!saved) {
       throw new ApiException(401, {
         code: "AUTHENTICATION_REQUIRED",
         message: "Authentication required",
@@ -147,10 +138,9 @@ export async function getMe(): Promise<User> {
 export async function logout() {
   try {
     if (!USE_MOCK_AUTH) {
-      const refresh = localStorage.getItem("refresh");
       await api("/auth/logout/", {
         method: "POST",
-        body: JSON.stringify({ refresh }),
+        body: JSON.stringify({}),
       });
     }
   } finally {

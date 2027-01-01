@@ -9,15 +9,24 @@ from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import status
+from rest_framework.parsers import MultiPartParser, FormParser
+from django.db import transaction, IntegrityError
+from django.core.exceptions import ValidationError
+from django.http import FileResponse, Http404
+from pathlib import Path
+import mimetypes
 
 from apps.parties.models import Party
 
-from .models import Payment, PartyLedgerEntry
+from .models import Payment, PartyLedgerEntry, BankCard, DepositSubmission
 from .serializers import (
     PaymentCreateSerializer,
     PaymentOutputSerializer,
     LedgerEntrySerializer,
-    PaymentReverseSerializer
+    PaymentReverseSerializer,
+    BankCardSerializer,
+    DepositSubmissionCreateSerializer,
+    DepositSubmissionOutputSerializer,
 )
 
 from .services import create_payment, reverse_payment
@@ -229,7 +238,7 @@ class PaymentListCreateView(APIView):
                 return Response({
                     'error': {
                         'code': 'PAYMENT_VALIDATION_ERROR',
-                        'message': str(exc),
+                        'message': 'ثبت پرداخت با وضعیت فعلی امکان‌پذیر نیست.',
                         'details': {}
                     }
                 }, status=status.HTTP_400_BAD_REQUEST)
@@ -413,6 +422,22 @@ class PartyStatementView(APIView):
                 )
             })
 
+        try:
+            page = max(int(request.query_params.get('page', 1)), 1)
+            page_size = min(max(int(request.query_params.get('page_size', 100)), 1), 100)
+        except ValueError:
+            return Response({
+                'error': {
+                    'code': 'INVALID_PAGINATION',
+                    'message': 'شماره صفحه یا اندازه صفحه نامعتبر است.',
+                    'details': {},
+                }
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        total_entries = entries.count()
+        start = (page - 1) * page_size
+        page_entries = entries[start:start + page_size]
+
         return Response({
             'data': {
                 'party': {
@@ -432,9 +457,15 @@ class PartyStatementView(APIView):
                     'by_purity': gold_by_purity
                 },
                 'entries': LedgerEntrySerializer(
-                    entries[:100],
+                    page_entries,
                     many=True
-                ).data
+                ).data,
+                'pagination': {
+                    'page': page,
+                    'page_size': page_size,
+                    'total_items': total_entries,
+                    'total_pages': (total_entries + page_size - 1) // page_size,
+                }
             }
         })
 
@@ -444,6 +475,9 @@ class PaymentReverseView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, payment_id):
+        if request.user.role != 'OWNER':
+            return Response({'error': {'code': 'OWNER_REQUIRED', 'message': 'فقط مالک می‌تواند پرداخت را برگشت بزند.', 'details': {}}}, status=status.HTTP_403_FORBIDDEN)
+
 
         payment = get_object_or_404(
             Payment,
@@ -475,16 +509,10 @@ class PaymentReverseView(APIView):
             from django.core.exceptions import ValidationError
 
             if isinstance(exc, ValidationError):
-                message = (
-                    exc.messages
-                    if hasattr(exc, 'messages')
-                    else str(exc)
-                )
-
                 return Response({
                     'error': {
                         'code': 'PAYMENT_REVERSAL_FAILED',
-                        'message': message,
+                        'message': 'برگشت پرداخت با وضعیت فعلی امکان‌پذیر نیست.',
                         'details': {}
                     }
                 }, status=status.HTTP_400_BAD_REQUEST)
@@ -499,3 +527,178 @@ class PaymentReverseView(APIView):
                 ).data
             }
         }, status=status.HTTP_200_OK)
+
+
+
+class BankCardListCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        cards = BankCard.objects.filter(shop_id=request.user.shop_id)
+        if request.user.role != 'OWNER':
+            cards = cards.filter(is_active=True)
+        return Response({'data': BankCardSerializer(cards, many=True, context={'request': request}).data})
+
+    def post(self, request):
+        if request.user.role != 'OWNER':
+            return Response({'error': 'فقط مالک می‌تواند کارت بانکی ثبت کند.'}, status=status.HTTP_403_FORBIDDEN)
+        serializer = BankCardSerializer(data=request.data, context={'request': request})
+        serializer.is_valid(raise_exception=True)
+        try:
+            with transaction.atomic():
+                if serializer.validated_data.get('is_default'):
+                    for existing in BankCard.objects.select_for_update().filter(shop_id=request.user.shop_id, is_default=True):
+                        existing.is_default = False
+                        existing.save(update_fields=['is_default'])
+                card = serializer.save(shop_id=request.user.shop_id, created_by=request.user)
+        except IntegrityError:
+            return Response({'error': {'code': 'DUPLICATE_BANK_CARD', 'message': 'این شماره کارت قبلاً برای فروشگاه ثبت شده است.', 'details': {}}}, status=status.HTTP_409_CONFLICT)
+        return Response({'data': BankCardSerializer(card, context={'request': request}).data}, status=status.HTTP_201_CREATED)
+
+
+class BankCardDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, card_id):
+        if request.user.role != 'OWNER':
+            return Response({'error': 'فقط مالک می‌تواند کارت‌ها را تغییر دهد.'}, status=status.HTTP_403_FORBIDDEN)
+        card = get_object_or_404(BankCard, pk=card_id, shop_id=request.user.shop_id)
+        serializer = BankCardSerializer(card, data=request.data, partial=True, context={'request': request})
+        serializer.is_valid(raise_exception=True)
+        try:
+            with transaction.atomic():
+                if serializer.validated_data.get('is_default'):
+                    for existing in BankCard.objects.select_for_update().filter(shop_id=request.user.shop_id, is_default=True).exclude(pk=card.pk):
+                        existing.is_default = False
+                        existing.save(update_fields=['is_default'])
+                card = serializer.save()
+        except IntegrityError:
+            return Response({'error': {'code': 'DUPLICATE_BANK_CARD', 'message': 'این شماره کارت قبلاً برای فروشگاه ثبت شده است.', 'details': {}}}, status=status.HTTP_409_CONFLICT)
+        return Response({'data': BankCardSerializer(card, context={'request': request}).data})
+
+    def delete(self, request, card_id):
+        if request.user.role != 'OWNER':
+            return Response({'error': 'فقط مالک می‌تواند کارت‌ها را غیرفعال کند.'}, status=status.HTTP_403_FORBIDDEN)
+        card = get_object_or_404(BankCard, pk=card_id, shop_id=request.user.shop_id)
+        if card.deposit_submissions.filter(status=DepositSubmission.Status.PENDING).exists():
+            return Response({'error': 'این کارت درخواست واریزی در انتظار تأیید دارد.'}, status=status.HTTP_409_CONFLICT)
+        card.is_active = False
+        card.is_default = False
+        card.save(update_fields=['is_active', 'is_default'])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class DepositSubmissionListCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def get(self, request):
+        queryset = DepositSubmission.objects.filter(shop_id=request.user.shop_id).select_related('party', 'bank_card', 'submitted_by', 'reviewed_by')
+        requested_status = request.query_params.get('status')
+        if requested_status in DepositSubmission.Status.values:
+            queryset = queryset.filter(status=requested_status)
+        return Response({'data': DepositSubmissionOutputSerializer(queryset, many=True, context={'request': request}).data})
+
+    def post(self, request):
+        if request.user.shop_id is None:
+            return Response({'error': 'کاربر به فروشگاه متصل نیست.'}, status=status.HTTP_400_BAD_REQUEST)
+        if request.user.role not in ('OWNER', 'STAFF'):
+            return Response({'error': 'دسترسی ثبت واریزی ندارید.'}, status=status.HTTP_403_FORBIDDEN)
+        serializer = DepositSubmissionCreateSerializer(data=request.data, context={'request': request})
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        submission = DepositSubmission.objects.create(
+            shop_id=request.user.shop_id,
+            party=data['party'],
+            bank_card=data['bank_card'],
+            amount=data['amount'],
+            tracking_code=data.get('tracking_code', ''),
+            notes=data.get('notes', ''),
+            receipt_image=data.get('receipt_image'),
+            submitted_by=request.user,
+        )
+        return Response({'data': DepositSubmissionOutputSerializer(submission, context={'request': request}).data}, status=status.HTTP_201_CREATED)
+
+
+class DepositSubmissionReviewView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, submission_id):
+        if request.user.role != 'OWNER':
+            return Response({'error': 'فقط مالک فروشگاه می‌تواند واریزی را تأیید یا رد کند.'}, status=status.HTTP_403_FORBIDDEN)
+        action = request.data.get('action')
+        reason = str(request.data.get('reason', '')).strip()
+        if action not in ('approve', 'reject'):
+            return Response({'error': 'عملیات باید approve یا reject باشد.'}, status=status.HTTP_400_BAD_REQUEST)
+        if action == 'reject' and not reason:
+            return Response({'error': 'علت رد واریزی الزامی است.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            submission = get_object_or_404(
+                DepositSubmission.objects.select_for_update().select_related('party', 'bank_card'),
+                pk=submission_id, shop_id=request.user.shop_id,
+            )
+            if submission.status != DepositSubmission.Status.PENDING:
+                return Response({'error': 'این واریزی قبلاً بررسی شده است.'}, status=status.HTTP_409_CONFLICT)
+            if action == 'approve':
+                if not submission.bank_card.is_active:
+                    return Response({'error': 'کارت مقصد غیرفعال شده است و امکان تأیید وجود ندارد.'}, status=status.HTTP_409_CONFLICT)
+                try:
+                    payment, created = create_payment(
+                        user=request.user,
+                        validated_data={
+                            'party': submission.party,
+                            'invoice': None,
+                            'direction': Payment.Direction.RECEIVED,
+                            'method': Payment.Method.MONEY,
+                            'payment_method': Payment.PaymentMethod.BANK_TRANSFER,
+                            'amount_money': submission.amount,
+                            'gold_weight_grams': None,
+                            'gold_purity': None,
+                            'tracking_code': submission.tracking_code,
+                            'notes': submission.notes,
+                            'idempotency_key': f'deposit-approval-{submission.pk}',
+                        },
+                    )
+                except ValidationError as exc:
+                    return Response(
+                        {'error': {'code': 'DEPOSIT_APPROVAL_FAILED', 'message': 'تأیید واریزی با وضعیت فعلی امکان‌پذیر نیست.', 'details': {}}},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+                payment.bank_card = submission.bank_card
+                payment.save(update_fields=['bank_card'])
+                submission.payment = payment
+                submission.status = DepositSubmission.Status.APPROVED
+            else:
+                submission.status = DepositSubmission.Status.REJECTED
+                submission.rejection_reason = reason
+            submission.reviewed_by = request.user
+            submission.reviewed_at = timezone.now()
+            submission.save(update_fields=['payment', 'status', 'rejection_reason', 'reviewed_by', 'reviewed_at'])
+        return Response({'data': DepositSubmissionOutputSerializer(submission, context={'request': request}).data})
+
+
+
+class DepositReceiptView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, submission_id):
+        submission = get_object_or_404(
+            DepositSubmission.objects.select_related('shop'),
+            pk=submission_id,
+            shop_id=request.user.shop_id,
+        )
+        if not submission.receipt_image:
+            raise Http404
+        try:
+            submission.receipt_image.open('rb')
+        except (FileNotFoundError, OSError):
+            raise Http404
+        suffix = Path(submission.receipt_image.name).suffix
+        content_type = mimetypes.guess_type(submission.receipt_image.name)[0] or 'application/octet-stream'
+        return FileResponse(
+            submission.receipt_image,
+            as_attachment=False,
+            filename=f'deposit-receipt-{submission.pk}{suffix}',
+            content_type=content_type,
+        )

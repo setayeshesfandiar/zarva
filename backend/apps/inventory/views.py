@@ -1,11 +1,5 @@
 
 from decimal import Decimal
-from .serializers import (
-    ProductSerializer,
-    InventoryMovementSerializer,
-    InventoryAdjustmentSerializer,
-    InventoryOpeningBalanceSerializer,
-)
 from django.db import transaction
 from django.db.models import Q, Sum
 from django.shortcuts import get_object_or_404
@@ -21,10 +15,12 @@ from .serializers import (
     ProductSerializer,
     InventoryMovementSerializer,
     InventoryAdjustmentSerializer,
+    InventoryOpeningBalanceSerializer,
 )
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from apps.closing.models import DailyClosing
+from apps.shops.models import Shop
 
 
 def success_response(data, status_code=status.HTTP_200_OK):
@@ -205,6 +201,9 @@ class ProductDetailView(APIView):
 
     @transaction.atomic
     def patch(self, request, product_id):
+        if request.user.role != 'OWNER':
+            return error_response('OWNER_REQUIRED', 'فقط مالک می‌تواند مشخصات محصول را ویرایش کند.', status_code=status.HTTP_403_FORBIDDEN)
+
         if not request.user.shop_id:
             return error_response(
                 'SHOP_REQUIRED',
@@ -471,6 +470,9 @@ class InventoryOpeningBalanceView(APIView):
 
     @transaction.atomic
     def post(self, request):
+        if request.user.role != 'OWNER':
+            return error_response('OWNER_REQUIRED', 'فقط مالک می‌تواند موجودی اولیه ثبت کند.', status_code=status.HTTP_403_FORBIDDEN)
+
         shop_id = request.user.shop_id
 
         if not shop_id:
@@ -478,6 +480,21 @@ class InventoryOpeningBalanceView(APIView):
                 'SHOP_REQUIRED',
                 'کاربر به فروشگاه متصل نیست.',
                 status_code=status.HTTP_403_FORBIDDEN
+            )
+
+        # Opening balances mutate stock, so serialize them with day closing too.
+        shop = Shop.objects.select_for_update().filter(pk=shop_id).first()
+        if shop is None:
+            return error_response(
+                'SHOP_REQUIRED',
+                'فروشگاه معتبر نیست.',
+                status_code=status.HTTP_403_FORBIDDEN
+            )
+        if DailyClosing.is_date_closed(shop_id, timezone.localdate()):
+            return error_response(
+                'DAY_CLOSED',
+                'این روز بسته شده است و امکان ثبت موجودی اولیه وجود ندارد.',
+                status_code=status.HTTP_409_CONFLICT,
             )
 
         serializer = InventoryOpeningBalanceSerializer(
@@ -542,6 +559,9 @@ class InventoryAdjustmentView(APIView):
 
     @transaction.atomic
     def post(self, request):
+        if request.user.role != 'OWNER':
+            return error_response('OWNER_REQUIRED', 'فقط مالک می‌تواند موجودی را اصلاح کند.', status_code=status.HTTP_403_FORBIDDEN)
+
         shop_id = request.user.shop_id
 
         if not shop_id:
@@ -551,6 +571,15 @@ class InventoryAdjustmentView(APIView):
                 status_code=status.HTTP_403_FORBIDDEN
             )
         
+        # Use the same lock order as day closing and invoice finalization.
+        shop = Shop.objects.select_for_update().filter(pk=shop_id).first()
+        if shop is None:
+            return error_response(
+                'SHOP_REQUIRED',
+                'فروشگاه معتبر نیست.',
+                status_code=status.HTTP_403_FORBIDDEN
+            )
+
         if DailyClosing.is_date_closed(shop_id, timezone.localdate()):
             return error_response(
                 'DAY_CLOSED',

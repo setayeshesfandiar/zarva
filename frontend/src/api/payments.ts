@@ -18,6 +18,8 @@ export interface Payment {
   party_name: string;
   amount_toman: string;
   method?: Method;
+  bank_card_bank_name?: string | null;
+  bank_card_masked_number?: string | null;
   created_at: string;
 }
 
@@ -64,6 +66,8 @@ interface PaymentApi {
   method: "MONEY" | "GOLD";
   payment_method: Method | null;
   amount_money: string | null;
+  bank_card_bank_name?: string | null;
+  bank_card_masked_number?: string | null;
   created_at: string;
 }
 
@@ -76,6 +80,8 @@ function fromApi(p: PaymentApi): Payment {
     party_name: p.party_name,
     amount_toman: p.amount_money ?? "0",
     method: p.payment_method ?? undefined,
+    bank_card_bank_name: p.bank_card_bank_name,
+    bank_card_masked_number: p.bank_card_masked_number,
     created_at: p.created_at,
   };
 }
@@ -129,5 +135,91 @@ export async function createPayment(input: PaymentInput): Promise<void> {
       amount_money: input.amount,
       idempotency_key: input.idempotencyKey,
     }),
+  });
+}
+
+export interface BankCard {
+  id: number;
+  bank_name: string;
+  cardholder_name: string;
+  card_number: string;
+  masked_number: string;
+  is_default: boolean;
+  is_active: boolean;
+}
+
+export interface DepositSubmission {
+  id: number;
+  party: number;
+  party_name: string;
+  bank_card: number;
+  bank_name: string;
+  cardholder_name: string;
+  masked_card_number: string;
+  amount: string;
+  tracking_code: string;
+  notes: string;
+  receipt_image_url: string | null;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  submitted_by_name: string;
+  rejection_reason: string;
+  created_at: string;
+}
+
+export async function listBankCards(): Promise<BankCard[]> {
+  if (USE_MOCK) return [];
+  return api<BankCard[]>("/bank-cards/");
+}
+
+export async function createBankCard(input: {
+  bank_name: string;
+  cardholder_name: string;
+  card_number: string;
+  is_default: boolean;
+}): Promise<BankCard> {
+  return api<BankCard>("/bank-cards/", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deactivateBankCard(id: number): Promise<void> {
+  await api<void>(`/bank-cards/${id}/`, { method: "DELETE" });
+}
+
+export async function listDepositSubmissions(): Promise<DepositSubmission[]> {
+  return api<DepositSubmission[]>("/deposit-submissions/");
+}
+
+export async function createDepositSubmission(input: {
+  partyId: number;
+  bankCardId: number;
+  amount: string;
+  trackingCode: string;
+  notes: string;
+  receipt?: File | null;
+}): Promise<DepositSubmission> {
+  const data = new FormData();
+  data.set("party_id", String(input.partyId));
+  data.set("bank_card_id", String(input.bankCardId));
+  data.set("amount", input.amount);
+  data.set("tracking_code", input.trackingCode);
+  data.set("notes", input.notes);
+  if (input.receipt) data.set("receipt_image", input.receipt);
+  return api<DepositSubmission>("/deposit-submissions/", {
+    method: "POST",
+    body: data,
+    headers: {},
+  });
+}
+
+export async function reviewDepositSubmission(
+  id: number,
+  action: "approve" | "reject",
+  reason = ""
+): Promise<DepositSubmission> {
+  return api<DepositSubmission>(`/deposit-submissions/${id}/review/`, {
+    method: "POST",
+    body: JSON.stringify({ action, reason }),
   });
 }

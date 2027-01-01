@@ -93,6 +93,27 @@ class PartyAPICrossShopIsolationTests(APITestCase):
             'مشتری فروشگاه دوم',
         )
 
+    def test_other_shop_party_cannot_be_replaced_with_put(self):
+        response = self.client.put(
+            f'{self.list_url}{self.party2.id}/',
+            {
+                'full_name': 'جایگزینی غیرمجاز',
+                'phone': '09129999999',
+                'roles': ['SUPPLIER'],
+            },
+            format='json',
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+        self.party2.refresh_from_db()
+        self.assertEqual(self.party2.full_name, 'مشتری فروشگاه دوم')
+        self.assertEqual(self.party2.phone, '09120000002')
+        self.assertEqual(self.party2.roles, ['CUSTOMER'])
+
     def test_create_party_uses_authenticated_user_shop(self):
         response = self.client.post(
             self.list_url,
@@ -244,3 +265,50 @@ class PartyAPICrossShopIsolationTests(APITestCase):
 
         self.party1.refresh_from_db()
         self.assertEqual(self.party1.full_name, 'نام ویرایش شده')
+
+
+class StaffPartyEditPermissionTests(APITestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.shop = Shop.objects.create(name='فروشگاه تست مجوز ویرایش')
+        self.staff = User.objects.create_user(
+            username='party_edit_staff',
+            password='TestPass123!',
+            full_name='کارمند',
+            shop=self.shop,
+            role='STAFF',
+        )
+        self.party = Party.objects.create(
+            shop=self.shop,
+            full_name='نام اولیه',
+            phone='09120000000',
+            roles=['CUSTOMER'],
+        )
+        self.client.force_authenticate(user=self.staff)
+
+    def test_staff_cannot_patch_party(self):
+        response = self.client.patch(
+            f'/api/v1/parties/{self.party.id}/',
+            {'full_name': 'تغییر غیرمجاز'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(response.data['error']['code'], 'OWNER_REQUIRED')
+        self.party.refresh_from_db()
+        self.assertEqual(self.party.full_name, 'نام اولیه')
+
+    def test_staff_cannot_replace_party(self):
+        response = self.client.put(
+            f'/api/v1/parties/{self.party.id}/',
+            {
+                'full_name': 'جایگزینی غیرمجاز',
+                'phone': '09129999999',
+                'roles': ['SUPPLIER'],
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(response.data['error']['code'], 'OWNER_REQUIRED')
+        self.party.refresh_from_db()
+        self.assertEqual(self.party.full_name, 'نام اولیه')
+        self.assertEqual(self.party.phone, '09120000000')

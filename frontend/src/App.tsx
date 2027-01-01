@@ -1,4 +1,5 @@
-import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate, Outlet, useOutletContext } from "react-router-dom";
+import type { User } from "./api/auth";
 import LandingPage from "./pages/LandingPage";
 import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
@@ -16,6 +17,7 @@ import PaymentsPage from "./pages/PaymentsPage";
 import ReportsPage from "./pages/ReportsPage";
 import DailyClosingPage from "./pages/DailyClosingPage";
 import SettingsPage from "./pages/SettingsPage";
+import StaffPage from "./pages/StaffPage";
 import PlaceholderPage from "./pages/PlaceholderPage";
 import AppLayout from "./components/AppLayout";
 import { NAV } from "./nav";
@@ -32,7 +34,13 @@ const BUILT = [
   "/reports",
   "/daily-closing",
   "/settings",
+  "/staff",
 ];
+
+function OwnerOnly() {
+  const user = useOutletContext<User>();
+  return user.role === "OWNER" ? <Outlet /> : <Navigate to="/dashboard" replace />;
+}
 
 export default function App() {
   return (
@@ -54,8 +62,11 @@ export default function App() {
         <Route path="/parties/:id" element={<AccountPage />} />
         <Route path="/payments" element={<PaymentsPage />} />
         <Route path="/reports" element={<ReportsPage />} />
-        <Route path="/daily-closing" element={<DailyClosingPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
+        <Route element={<OwnerOnly />}>
+          <Route path="/daily-closing" element={<DailyClosingPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/staff" element={<StaffPage />} />
+        </Route>
         {NAV.filter((n) => !BUILT.includes(n.to)).map((n) => (
           <Route
             key={n.to}

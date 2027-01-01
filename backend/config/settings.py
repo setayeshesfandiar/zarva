@@ -41,12 +41,14 @@ if not SECRET_KEY:
         "DJANGO_SECRET_KEY is missing from backend/.env"
     )
 
-DEBUG = env_bool("DJANGO_DEBUG", True)
+DEBUG = env_bool("DJANGO_DEBUG", False)
 
 ALLOWED_HOSTS = env_list(
     "DJANGO_ALLOWED_HOSTS",
-    "localhost,127.0.0.1",
+    "localhost,127.0.0.1" if DEBUG else "",
 )
+
+DJANGO_ADMIN_ALLOWED_IPS = env_list("DJANGO_ADMIN_ALLOWED_IPS", "")
 
 if not DEBUG and not ALLOWED_HOSTS:
     raise RuntimeError(
@@ -100,6 +102,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "config.middleware.AdminIPRestrictionMiddleware",
     "apps.auditlog.middleware.AuditContextMiddleware",
 ]
 
@@ -202,10 +205,42 @@ REST_FRAMEWORK = {
         "rest_framework.parsers.JSONParser",
     ],
     "DEFAULT_AUTHENTICATION_CLASSES": [
-    "apps.accounts.authentication.DeviceJWTAuthentication",
+        "apps.accounts.authentication.DeviceJWTAuthentication",
     ],
-    
+    "DEFAULT_PERMISSION_CLASSES": [
+        "rest_framework.permissions.IsAuthenticated",
+    ],
+    "EXCEPTION_HANDLER": "config.exceptions.api_exception_handler",
+    "NUM_PROXIES": 1,  # Nginx must overwrite X-Forwarded-For with $remote_addr.
+    "DEFAULT_THROTTLE_RATES": {
+        "login": "5/min",
+        "login_username": "5/min",
+        "register": "3/hour",
+        "refresh": "30/hour",
+        "anon": "60/hour",
+        "user": "120/hour",
+    },
 }
+
+
+# Production uses a shared cache so throttling is consistent across workers.
+# Local development and CI use process-local cache and need no cache-table setup.
+if DEBUG:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "zarva-local",
+        }
+    }
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+            "LOCATION": os.getenv("DJANGO_CACHE_TABLE", "django_cache"),
+            "TIMEOUT": 300,
+            "OPTIONS": {"MAX_ENTRIES": 100000},
+        }
+    }
 
 
 # ---------------------------------------------------------------------
@@ -238,15 +273,33 @@ CORS_ALLOWED_ORIGINS = env_list(
         "http://127.0.0.1:3000,"
         "http://localhost:5173,"
         "http://127.0.0.1:5173"
-    ),
+    ) if DEBUG else "",
 )
 
 CORS_ALLOW_CREDENTIALS = True
+
+# JWTs are stored in HttpOnly cookies, never exposed to browser JavaScript.
+AUTH_ACCESS_COOKIE = os.getenv("AUTH_ACCESS_COOKIE", "zarva_access")
+AUTH_REFRESH_COOKIE = os.getenv("AUTH_REFRESH_COOKIE", "zarva_refresh")
+AUTH_COOKIE_SECURE = env_bool("AUTH_COOKIE_SECURE", not DEBUG)
+AUTH_COOKIE_SAMESITE = os.getenv("AUTH_COOKIE_SAMESITE", "Lax").strip()
+AUTH_COOKIE_DOMAIN = os.getenv("AUTH_COOKIE_DOMAIN") or None
+if AUTH_COOKIE_SAMESITE not in {"Lax", "Strict", "None"}:
+    raise RuntimeError("AUTH_COOKIE_SAMESITE must be Lax, Strict, or None")
+if AUTH_COOKIE_SAMESITE == "None" and not AUTH_COOKIE_SECURE:
+    raise RuntimeError("SameSite=None auth cookies require Secure=True")
+if not DEBUG and not AUTH_COOKIE_SECURE:
+    raise RuntimeError("AUTH_COOKIE_SECURE must be enabled when DEBUG=False")
 
 
 # ---------------------------------------------------------------------
 # CSRF
 # ---------------------------------------------------------------------
+
+CSRF_COOKIE_HTTPONLY = False  # JavaScript reads only this non-secret CSRF token.
+CSRF_COOKIE_DOMAIN = os.getenv("CSRF_COOKIE_DOMAIN") or None
+CSRF_COOKIE_SAMESITE = AUTH_COOKIE_SAMESITE
+CSRF_COOKIE_SECURE = AUTH_COOKIE_SECURE
 
 CSRF_TRUSTED_ORIGINS = env_list(
     "CSRF_TRUSTED_ORIGINS",
@@ -255,7 +308,7 @@ CSRF_TRUSTED_ORIGINS = env_list(
         "http://127.0.0.1:3000,"
         "http://localhost:5173,"
         "http://127.0.0.1:5173"
-    ),
+    ) if DEBUG else "",
 )
 
 
@@ -294,6 +347,10 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # ---------------------------------------------------------------------
 
 SECURE_CONTENT_TYPE_NOSNIFF = True
+
+# Trust the HTTPS scheme reported by the local Nginx reverse proxy.
+# Gunicorn must remain bound to localhost and must not be publicly reachable.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 X_FRAME_OPTIONS = "DENY"
 SECURE_REFERRER_POLICY = "same-origin"
 
@@ -311,3 +368,6 @@ if not DEBUG:
     )
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
+
+# Uploaded receipts are served only through authenticated shop-scoped API views.
+MEDIA_ROOT = BASE_DIR / "media"

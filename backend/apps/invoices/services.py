@@ -317,7 +317,8 @@ def _create_purchase_product(invoice, item):
         name=product_name,
         category=item.category,
         purity=item.purity,
-        weight_grams=item.weight_grams,
+        # Product.weight_grams is per-piece weight; invoice/movement weight is total.
+        weight_grams=(Decimal(str(item.weight_grams)) / Decimal(item.quantity)).quantize(THREE_PLACES, rounding=ROUND_HALF_UP),
         quantity=item.quantity,
         ownership_type=item.ownership_type,
         owner_party=item.owner_party,
@@ -543,6 +544,10 @@ def reverse_invoice(invoice_id, user, reason):
 
     if not invoice:
         raise Invoice.DoesNotExist("فاکتور موردنظر پیدا نشد.")
+
+    # Reversal affects the original invoice's accounting day, not necessarily today.
+    if DailyClosing.is_date_closed(invoice.shop_id, invoice.invoice_date):
+        raise ValueError("برای ابطال یا مرجوعی ابتدا باید روز مربوط به فاکتور را بازگشایی کنید.")
 
     if invoice.status != Invoice.Status.FINALIZED:
         raise ValueError(

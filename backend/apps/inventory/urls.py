@@ -6,13 +6,6 @@ from .views import (
     InventorySummaryView,
     InventoryMovementListView,
     InventoryAdjustmentView,
-)
-from .views import (
-    ProductListCreateView,
-    ProductDetailView,
-    InventorySummaryView,
-    InventoryMovementListView,
-    InventoryAdjustmentView,
     InventoryOpeningBalanceView,
     ProductQrLookupView,
 )

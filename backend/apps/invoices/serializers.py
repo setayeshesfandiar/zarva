@@ -9,6 +9,7 @@ from rest_framework import serializers
 from apps.goldrates.models import GoldRate
 from apps.inventory.models import InventoryItem
 from apps.parties.models import Party
+from apps.closing.models import DailyClosing
 
 from .models import Invoice, InvoiceItem
 from .services import (
@@ -28,12 +29,14 @@ class InvoiceItemInputSerializer(serializers.Serializer):
 
     quantity = serializers.IntegerField(
         min_value=1,
+        max_value=100000,
     )
 
     weight_grams = serializers.DecimalField(
         max_digits=14,
         decimal_places=3,
         min_value=Decimal('0.001'),
+        max_value=Decimal('100000'),
     )
 
     # در فروش اختیاری است؛ در صورت عدم ارسال از تنظیم پیش‌فرض مغازه استفاده می‌شود.
@@ -50,6 +53,7 @@ class InvoiceItemInputSerializer(serializers.Serializer):
         max_digits=16,
         decimal_places=2,
         min_value=Decimal('0.01'),
+        max_value=Decimal('100000000'),
         required=False,
     )
 
@@ -113,6 +117,7 @@ class InvoiceCreateSerializer(serializers.Serializer):
     items = InvoiceItemInputSerializer(
         many=True,
         allow_empty=False,
+        max_length=100,
     )
 
     def validate(self, attrs):
@@ -125,6 +130,11 @@ class InvoiceCreateSerializer(serializers.Serializer):
             )
 
         invoice_type = attrs['invoice_type']
+        invoice_date = attrs.get('invoice_date', timezone.localdate())
+        if invoice_date > timezone.localdate():
+            raise serializers.ValidationError({
+                'invoice_date': 'تاریخ فاکتور نمی‌تواند در آینده باشد.'
+            })
         items = attrs['items']
 
         product_ids = [
@@ -327,6 +337,10 @@ class InvoiceCreateSerializer(serializers.Serializer):
             'invoice_date',
             timezone.localdate(),
         )
+        if DailyClosing.is_date_closed(shop.id, invoice_date):
+            raise serializers.ValidationError(
+                'این روز بسته شده است و امکان ثبت فاکتور وجود ندارد.'
+            )
         notes = validated_data.pop('notes', '')
 
         gold_rate = GoldRate.objects.filter(

@@ -25,11 +25,14 @@ export const CATEGORY_LABEL: Record<Category, string> = {
 export interface InventoryItem {
   id: number;
   code: string;
+  name?: string;
   category: Category;
   weight_grams: string;
   carat: number;
   created_at: string;
   status: ItemStatus;
+  available_quantity?: number;
+  available_weight_grams?: string;
   purchase_invoice?: string;
   qr_code_id?: string;
 }
@@ -72,15 +75,24 @@ function notFound(): ApiException {
 }
 
 // فقط Mock: خرید جدید یک قطعه به موجودی اضافه می‌کند
-export function mockAddItem(category: string, weight: string, carat: number): InventoryItem {
+export function mockAddItem(
+  name: string,
+  category: Category,
+  weight: string,
+  purity: number,
+  quantity: number
+): InventoryItem {
   const list = read();
-  const nextId = Math.max(...list.map((i) => i.id)) + 1;
+  const nextId = Math.max(0, ...list.map((i) => i.id)) + 1;
   const item: InventoryItem = {
     id: nextId,
     code: "ZR-" + String(nextId).padStart(4, "0"),
-    category: category as Category,
+    name,
+    category,
     weight_grams: weight,
-    carat: carat,
+    carat: Math.round((purity * 24) / 1000),
+    available_quantity: quantity,
+    available_weight_grams: (Number(weight) * quantity).toFixed(3),
     created_at: new Date().toISOString(),
     status: "AVAILABLE",
   };
@@ -90,7 +102,26 @@ export function mockAddItem(category: string, weight: string, carat: number): In
 
 // فقط Mock: فروش جدید قطعه را «فروخته‌شده» می‌کند
 export function mockMarkSold(id: number): void {
-  write(read().map((i) => (i.id === id ? { ...i, status: "SOLD" as ItemStatus } : i)));
+  write(read().map((item) => {
+    if (item.id !== id) return item;
+    const currentQuantity =
+      item.available_quantity ?? (item.status === "AVAILABLE" ? 1 : 0);
+    const currentWeight = Number(
+      item.available_weight_grams ??
+        (currentQuantity * Number(item.weight_grams)).toFixed(3)
+    );
+    const nextQuantity = Math.max(0, currentQuantity - 1);
+    const nextWeight = Math.max(
+      0,
+      currentWeight - Number(item.weight_grams)
+    );
+    return {
+      ...item,
+      status: nextQuantity > 0 ? "AVAILABLE" as ItemStatus : "SOLD" as ItemStatus,
+      available_quantity: nextQuantity,
+      available_weight_grams: nextWeight.toFixed(3),
+    };
+  }));
 }
 
 // شناسه‌ی QR دریافتی از API یا شناسه‌ی نمونه در Mock
@@ -136,6 +167,7 @@ interface ProductApi {
   weight_grams: string;
   quantity: number;
   available_quantity: number;
+  available_weight_grams: string;
   created_at: string;
 }
 
@@ -159,6 +191,8 @@ function fromProduct(p: ProductApi): InventoryItem {
     qr_code_id: p.qr_code_id,
     created_at: p.created_at,
     status: p.available_quantity > 0 ? "AVAILABLE" : "SOLD",
+    available_quantity: p.available_quantity,
+    available_weight_grams: p.available_weight_grams,
   };
 }
 
@@ -223,4 +257,32 @@ export async function listItemEvents(productId: number): Promise<ItemEvent[]> {
       created_at: movement.created_at,
     }))
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
+}
+
+
+export interface OpeningBalanceInput {
+  name: string;
+  category: Category;
+  purity: number;
+  weight_grams: string;
+  quantity: number;
+}
+
+export async function createOpeningBalance(input: OpeningBalanceInput): Promise<void> {
+  if (USE_MOCK) {
+    mockAddItem(input.name, input.category, input.weight_grams, input.purity, input.quantity);
+    return;
+  }
+  await api("/inventory/opening-balances/", {
+    method: "POST",
+    body: JSON.stringify({
+      name: input.name,
+      category: input.category,
+      purity: input.purity,
+      weight_grams: input.weight_grams,
+      quantity: input.quantity,
+      ownership_type: "SHOP_OWNED",
+      description: "",
+    }),
+  });
 }

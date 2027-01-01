@@ -1,3 +1,4 @@
+from django.contrib import admin
 from django.http import HttpResponse
 from django.test import RequestFactory, TestCase
 from rest_framework.test import APIClient
@@ -8,6 +9,7 @@ from apps.auditlog.middleware import AuditContextMiddleware
 from apps.shops.models import Shop
 from .context import set_audit_context, reset_audit_context
 from .models import AuditLog
+from .admin import AuditLogAdmin
 from apps.parties.models import Party
 
 
@@ -60,6 +62,71 @@ class AuditLogSignalTests(TestCase):
         self.assertEqual(log.request_path, '/api/v1/parties/')
 
 
+    def test_user_role_change_is_audited_without_password_data(self):
+        token = set_audit_context({
+            'actor_id': self.user.pk,
+            'shop_id': self.shop.pk,
+            'method': 'PATCH',
+            'path': '/api/v1/users/2/',
+            'ip_address': '127.0.0.1',
+        })
+        try:
+            self.user.role = 'STAFF'
+            self.user.set_password('AnotherStrongPass!2026')
+            self.user.save()
+        finally:
+            reset_audit_context(token)
+
+        log = AuditLog.objects.get(
+            shop=self.shop,
+            entity_type='accounts.User',
+            entity_id=str(self.user.pk),
+            action=AuditLog.Action.UPDATE,
+        )
+        self.assertEqual(log.changes['role']['before'], 'OWNER')
+        self.assertEqual(log.changes['role']['after'], 'STAFF')
+        self.assertNotIn('password', log.changes)
+
+
+    def test_shop_delete_is_audited_without_dangling_shop_reference(self):
+        shop = Shop.objects.create(name='Shop To Delete')
+        shop_id = shop.pk
+
+        shop.delete()
+
+        log = AuditLog.objects.get(
+            shop__isnull=True,
+            entity_type='shops.Shop',
+            entity_id=str(shop_id),
+            action=AuditLog.Action.DELETE,
+        )
+        self.assertEqual(log.changes['before']['name'], 'Shop To Delete')
+
+    def test_user_shop_transfer_is_audited_in_actor_shop(self):
+        destination_shop = Shop.objects.create(name='Destination Shop')
+        token = set_audit_context({
+            'actor_id': self.user.pk,
+            'shop_id': self.shop.pk,
+            'method': 'PATCH',
+            'path': '/api/v1/users/2/',
+            'ip_address': '127.0.0.1',
+        })
+        try:
+            self.user.shop = destination_shop
+            self.user.save(update_fields=['shop'])
+        finally:
+            reset_audit_context(token)
+
+        log = AuditLog.objects.get(
+            entity_type='accounts.User',
+            entity_id=str(self.user.pk),
+            action=AuditLog.Action.UPDATE,
+        )
+        self.assertEqual(log.shop_id, self.shop.pk)
+        self.assertEqual(log.changes['shop_id']['before'], self.shop.pk)
+        self.assertEqual(log.changes['shop_id']['after'], destination_shop.pk)
+
+
 class AuditLogApiTests(TestCase):
     def setUp(self):
         self.shop = Shop.objects.create(name='Owner Shop')
@@ -104,3 +171,40 @@ class AuditLogApiTests(TestCase):
         self.client.force_authenticate(self.staff)
         response = self.client.get('/api/v1/audit-logs/')
         self.assertEqual(response.status_code, 403)
+
+
+class PlatformAuditLogAdminPermissionTests(TestCase):
+    def setUp(self):
+        self.factory = RequestFactory()
+        self.owner = User.objects.create_user(
+            username='audit_admin_owner',
+            password='OwnerStrong!2026',
+            full_name='Shop Owner',
+            shop=Shop.objects.create(name='Audit Admin Shop'),
+            role='OWNER',
+        )
+        self.platform_admin = User.objects.create_user(
+            username='audit_platform_admin',
+            password='PlatformStrong!2026',
+            full_name='Platform Admin',
+            is_staff=True,
+            is_superuser=True,
+        )
+        self.model_admin = AuditLogAdmin(AuditLog, admin.site)
+
+    def test_only_superuser_can_view_audit_log_admin(self):
+        request = self.factory.get('/admin/auditlog/auditlog/')
+        request.user = self.owner
+        self.assertFalse(self.model_admin.has_module_permission(request))
+        self.assertFalse(self.model_admin.has_view_permission(request))
+
+        request.user = self.platform_admin
+        self.assertTrue(self.model_admin.has_module_permission(request))
+        self.assertTrue(self.model_admin.has_view_permission(request))
+
+    def test_audit_log_admin_never_allows_add_change_or_delete(self):
+        request = self.factory.get('/admin/auditlog/auditlog/')
+        request.user = self.platform_admin
+        self.assertFalse(self.model_admin.has_add_permission(request))
+        self.assertFalse(self.model_admin.has_change_permission(request))
+        self.assertFalse(self.model_admin.has_delete_permission(request))

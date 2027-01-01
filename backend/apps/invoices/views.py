@@ -12,6 +12,7 @@ from rest_framework.views import APIView
 from rest_framework.pagination import PageNumberPagination
 
 from apps.goldrates.models import GoldRate
+from apps.shops.models import Shop
 
 from .models import Invoice
 from .serializers import (
@@ -246,11 +247,21 @@ class InvoiceListCreateView(APIView):
             },
         })
 
+    @transaction.atomic
     def post(self, request):
         if not request.user.shop_id:
             return error_response(
                 'SHOP_REQUIRED',
                 'کاربر به فروشگاه متصل نیست.',
+                status.HTTP_403_FORBIDDEN,
+            )
+
+        # Match the day-closing lock order so invoice creation cannot race closing.
+        shop = Shop.objects.select_for_update().filter(pk=request.user.shop_id).first()
+        if shop is None:
+            return error_response(
+                'SHOP_REQUIRED',
+                'فروشگاه معتبر نیست.',
                 status.HTTP_403_FORBIDDEN,
             )
 
@@ -385,6 +396,9 @@ class InvoiceReverseView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, invoice_id):
+        if request.user.role != 'OWNER':
+            return error_response('OWNER_REQUIRED', 'فقط مالک می‌تواند فاکتور را ابطال کند.', status.HTTP_403_FORBIDDEN)
+
         if not request.user.shop_id:
             return error_response(
                 'SHOP_REQUIRED',
@@ -450,6 +464,9 @@ class InvoiceReturnView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, invoice_id):
+        if request.user.role != 'OWNER':
+            return error_response('OWNER_REQUIRED', 'فقط مالک می‌تواند فاکتور را مرجوع کند.', status.HTTP_403_FORBIDDEN)
+
         serializer = serializers.Serializer(data=request.data)
         serializer.fields['reason'] = serializers.CharField(
             allow_blank=False, trim_whitespace=True, max_length=1000
@@ -477,6 +494,9 @@ class InvoiceCorrectionView(APIView):
 
     @transaction.atomic
     def post(self, request, invoice_id):
+        if request.user.role != 'OWNER':
+            return error_response('OWNER_REQUIRED', 'فقط مالک می‌تواند فاکتور را اصلاح کند.', status.HTTP_403_FORBIDDEN)
+
         original = get_invoice_queryset().filter(
             id=invoice_id, shop_id=request.user.shop_id
         ).first()

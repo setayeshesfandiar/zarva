@@ -105,6 +105,9 @@ class GoldRateListCreateView(APIView):
         })
 
     def post(self, request):
+        if request.user.role != 'OWNER':
+            return Response({'error': {'code': 'OWNER_REQUIRED', 'message': 'فقط مالک می‌تواند نرخ طلا را ثبت کند.', 'details': {}}}, status=status.HTTP_403_FORBIDDEN)
+
         shop = get_user_shop(request)
 
         if shop is None:

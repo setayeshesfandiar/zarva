@@ -10,6 +10,8 @@ from .models import AuditLog
 
 
 AUDITED_FIELDS = {
+    # Track privilege and tenant membership changes without ever snapshotting passwords.
+    'accounts.User': ('username', 'full_name', 'role', 'shop_id', 'is_active'),
     'shops.Shop': ('name', 'default_karat', 'default_wage_percent', 'default_profit_percent', 'default_tax_percent', 'is_active'),
     'parties.Party': ('full_name', 'roles', 'is_active'),
     'inventory.InventoryItem': ('product_code', 'category', 'purity', 'weight_grams', 'quantity', 'ownership_type', 'owner_party_id', 'is_active'),
@@ -18,6 +20,9 @@ AUDITED_FIELDS = {
     'invoices.Invoice': ('invoice_number', 'invoice_type', 'invoice_date', 'status', 'party_id', 'total_amount', 'corrects_invoice_id'),
     'invoices.InvoiceItem': ('invoice_id', 'product_id', 'quantity', 'weight_grams', 'purity', 'total_amount'),
     'payments.Payment': ('party_id', 'invoice_id', 'direction', 'method', 'payment_method', 'amount_money', 'gold_weight_grams', 'gold_purity'),
+    # Never persist full card numbers or uploaded receipt paths in audit snapshots.
+    'payments.BankCard': ('bank_name', 'cardholder_name', 'is_default', 'is_active'),
+    'payments.DepositSubmission': ('party_id', 'bank_card_id', 'amount', 'status', 'submitted_by_id', 'reviewed_by_id', 'reviewed_at', 'rejection_reason', 'payment_id'),
     'payments.PartyOpeningBalance': ('party_id',),
     'closing.DailyClosing': ('closing_date', 'closed_by_id', 'reopened_by_id', 'reopen_reason'),
 }
@@ -31,7 +36,11 @@ def _snapshot(instance):
     fields = AUDITED_FIELDS.get(instance._meta.label)
     if not fields:
         return {}
-    return _safe({field: getattr(instance, field, None) for field in fields})
+    snapshot = {field: getattr(instance, field, None) for field in fields}
+    if instance._meta.label == 'payments.BankCard':
+        digits = ''.join(ch for ch in instance.card_number if ch.isdigit())
+        snapshot['card_last4'] = digits[-4:]
+    return _safe(snapshot)
 
 
 def _shop_id(instance):
@@ -48,7 +57,14 @@ def _shop_id(instance):
 
 def _write_log(instance, action, changes):
     context = get_audit_context()
-    shop_id = _shop_id(instance) or context.get('shop_id')
+    # Attribute request-driven changes to the actor's tenant, not a new tenant
+    # value being written onto the entity. Shop records remain scoped to themselves.
+    if instance._meta.label == 'shops.Shop':
+        # The Shop row has already been deleted by post_delete. Its audit
+        # record must not point at the now-missing foreign-key target.
+        shop_id = None if action == AuditLog.Action.DELETE else instance.pk
+    else:
+        shop_id = context.get('shop_id') or _shop_id(instance)
     actor_id = context.get('actor_id')
     ip = context.get('ip_address') or None
     AuditLog.objects.create(

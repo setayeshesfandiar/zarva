@@ -28,7 +28,7 @@ export default function AppLayout() {
           <span className="text-[11px] tracking-widest text-sand">ZARVA</span>
         </div>
 
-        {NAV.map((item) => (
+        {NAV.filter((item) => !("ownerOnly" in item && item.ownerOnly) || user.role === "OWNER").map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
@@ -52,7 +52,7 @@ export default function AppLayout() {
       </aside>
 
       <main className="flex-1 min-w-0 px-10 py-8">
-        <Outlet />
+        <Outlet context={user} />
       </main>
     </div>
   );

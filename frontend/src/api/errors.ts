@@ -11,6 +11,7 @@ const MESSAGES: Record<string, string> = {
   DUPLICATE_REQUEST: "این فاکتور قبلاً ثبت شده است.",
   INVALID_INVOICE_STATUS: "وضعیت فاکتور اجازه‌ی این عملیات را نمی‌دهد.",
   NETWORK_ERROR: "اتصال به سرور برقرار نشد. دوباره تلاش کنید.",
+  RATE_LIMITED: "تعداد درخواست‌ها بیش از حد مجاز است. کمی بعد دوباره تلاش کنید.",
   INTERNAL_ERROR: "خطای سرور. دوباره تلاش کنید.",
   TOKEN_EXPIRED: "نشست شما منقضی شده است. دوباره وارد شوید.",
   AUTHENTICATION_REQUIRED: "برای ادامه وارد شوید.",

@@ -1,11 +1,20 @@
 ﻿from decimal import Decimal
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+from django.db import close_old_connections, connection
+from django.test import TransactionTestCase, skipUnlessDBFeature
+
+
 from django.test import TestCase
 from django.core.exceptions import ValidationError
+from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.shops.models import Shop
 from apps.parties.models import Party
+from apps.closing.models import DailyClosing
 
 from .models import Payment, PartyLedgerEntry
 from .services import create_payment, reverse_payment
@@ -51,6 +60,109 @@ class PaymentServiceTests(TestCase):
             user=self.user,
             validated_data=data,
         )
+
+    def test_payment_creation_is_rejected_after_day_is_closed(self):
+        DailyClosing.objects.create(
+            shop=self.shop,
+            closing_date=timezone.localdate(),
+            closed_by=self.user,
+        )
+
+        with self.assertRaises(ValidationError):
+            self.make_payment()
+
+        self.assertEqual(Payment.objects.count(), 0)
+        self.assertEqual(PartyLedgerEntry.objects.count(), 0)
+
+    def test_payment_reversal_is_rejected_after_day_is_closed(self):
+        payment, created = self.make_payment()
+        self.assertTrue(created)
+        DailyClosing.objects.create(
+            shop=self.shop,
+            closing_date=timezone.localdate(),
+            closed_by=self.user,
+        )
+
+        with self.assertRaises(ValidationError):
+            reverse_payment(
+                payment_id=payment.id,
+                user=self.user,
+                reason='برگشت آزمایشی',
+            )
+
+        self.assertFalse(PartyLedgerEntry.objects.filter(
+            reversal_of__payment=payment
+        ).exists())
+
+    def test_payment_reversal_is_rejected_when_original_payment_day_is_closed(self):
+        from datetime import timedelta
+
+        payment, created = self.make_payment()
+        self.assertTrue(created)
+
+        original_date = timezone.localdate() - timedelta(days=2)
+        Payment.objects.filter(pk=payment.pk).update(
+            created_at=timezone.make_aware(
+                timezone.datetime.combine(
+                    original_date,
+                    timezone.datetime.min.time(),
+                )
+            )
+        )
+        payment.refresh_from_db()
+
+        DailyClosing.objects.create(
+            shop=self.shop,
+            closing_date=original_date,
+            closed_by=self.user,
+        )
+
+        with self.assertRaisesMessage(
+            ValidationError,
+            "روز ثبت پرداخت",
+        ):
+            reverse_payment(
+                payment_id=payment.id,
+                user=self.user,
+                reason="برگشت پرداخت روز تاریخی",
+            )
+
+        self.assertFalse(
+            PartyLedgerEntry.objects.filter(
+                reversal_of__payment=payment
+            ).exists()
+        )
+
+    def test_payment_reversal_is_allowed_when_original_day_is_open_even_if_another_day_is_closed(self):
+        from datetime import timedelta
+
+        payment, created = self.make_payment()
+        self.assertTrue(created)
+
+        original_date = timezone.localdate() - timedelta(days=2)
+        Payment.objects.filter(pk=payment.pk).update(
+            created_at=timezone.make_aware(
+                timezone.datetime.combine(
+                    original_date,
+                    timezone.datetime.min.time(),
+                )
+            )
+        )
+        payment.refresh_from_db()
+
+        DailyClosing.objects.create(
+            shop=self.shop,
+            closing_date=timezone.localdate(),
+            closed_by=self.user,
+        )
+
+        reversal = reverse_payment(
+            payment_id=payment.id,
+            user=self.user,
+            reason="برگشت پرداخت روز باز",
+        )
+
+        self.assertEqual(reversal.reversal_of.payment_id, payment.id)
 
     def test_received_money_reduces_party_balance(self):
         payment, created = self.make_payment()
@@ -846,7 +958,7 @@ class PartyStatementAPITests(TestCase):
 
         self.assertEqual(
             set(data.keys()),
-            {"party", "money", "gold", "entries"},
+            {"party", "money", "gold", "entries", "pagination"},
         )
 
         self.assertEqual(
@@ -865,6 +977,20 @@ class PartyStatementAPITests(TestCase):
         )
 
         self.assertIsInstance(data["entries"], list)
+
+    def test_statement_supports_pages_beyond_the_first_page(self):
+        self.create_money_payment("1000000.00")
+        self.create_money_payment("2000000.00")
+
+        first = self.client.get(self.url + "?page=1&page_size=1")
+        second = self.client.get(self.url + "?page=2&page_size=1")
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(len(first.data["data"]["entries"]), 1)
+        self.assertEqual(len(second.data["data"]["entries"]), 1)
+        self.assertEqual(second.data["data"]["pagination"]["total_items"], 2)
+        self.assertEqual(second.data["data"]["pagination"]["total_pages"], 2)
 
     def test_opening_money_balance_is_included_but_not_payment_stats(self):
         self.create_opening_balance(
@@ -1016,3 +1142,431 @@ class PartyStatementAPITests(TestCase):
 
         entry_ids = [entry["id"] for entry in entries]
         self.assertEqual(entry_ids, sorted(entry_ids, reverse=True))
+
+
+class StaffPaymentReversalAPITests(TestCase):
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        self.shop = Shop.objects.create(name="فروشگاه تست برگشت پرداخت STAFF")
+        self.user = User.objects.create_user(
+            username="staff_payment_reversal_user",
+            password="TestPassword123!",
+            shop=self.shop,
+            role="STAFF",
+        )
+        self.party = Party.objects.create(
+            shop=self.shop,
+            full_name="مشتری تست برگشت پرداخت",
+            roles=["CUSTOMER"],
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    def test_staff_cannot_reverse_payment(self):
+        payment, created = create_payment(
+            user=self.user,
+            validated_data={
+                "party": self.party,
+                "direction": Payment.Direction.RECEIVED,
+                "method": Payment.Method.MONEY,
+                "payment_method": Payment.PaymentMethod.CASH,
+                "amount_money": Decimal("1250000.00"),
+                "gold_weight_grams": None,
+                "gold_purity": None,
+                "tracking_code": "",
+                "notes": "",
+                "invoice": None,
+                "idempotency_key": None,
+            },
+        )
+        self.assertTrue(created)
+
+        response = self.client.post(
+            f"/api/v1/payments/{payment.id}/reverse/",
+            {"reason": "برگشت پرداخت توسط کارمند"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403, response.data)
+        self.assertEqual(response.data['error']['code'], 'OWNER_REQUIRED')
+        self.assertFalse(PartyLedgerEntry.objects.filter(reversal_of__payment=payment, shop=self.shop).exists())
+
+
+class PaymentAPICrossShopIsolationTests(TestCase):
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        self.shop = Shop.objects.create(name="فروشگاه اصلی پرداخت")
+        self.other_shop = Shop.objects.create(name="فروشگاه دیگر پرداخت")
+        self.user = User.objects.create_user(
+            username="payment_isolation_owner",
+            password="TestPassword123!",
+            shop=self.shop,
+            role="OWNER",
+        )
+        self.other_user = User.objects.create_user(
+            username="payment_isolation_other_owner",
+            password="TestPassword123!",
+            shop=self.other_shop,
+            role="OWNER",
+        )
+        self.party = Party.objects.create(
+            shop=self.shop,
+            full_name="مشتری فروشگاه اصلی",
+            roles=["CUSTOMER"],
+        )
+        self.payment, created = create_payment(
+            user=self.user,
+            validated_data={
+                "party": self.party,
+                "direction": Payment.Direction.RECEIVED,
+                "method": Payment.Method.MONEY,
+                "payment_method": Payment.PaymentMethod.CASH,
+                "amount_money": Decimal("1750000.00"),
+                "gold_weight_grams": None,
+                "gold_purity": None,
+                "tracking_code": "",
+                "notes": "",
+                "invoice": None,
+                "idempotency_key": None,
+            },
+        )
+        self.assertTrue(created)
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.other_user)
+
+    def test_other_shop_cannot_view_payment(self):
+        response = self.client.get(
+            f"/api/v1/payments/{self.payment.id}/"
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_other_shop_cannot_reverse_payment(self):
+        response = self.client.post(
+            f"/api/v1/payments/{self.payment.id}/reverse/",
+            {"reason": "تلاش برای برگشت پرداخت فروشگاه دیگر"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(
+            PartyLedgerEntry.objects.filter(
+                reversal_of__payment=self.payment,
+                shop=self.shop,
+            ).exists()
+        )
+        self.payment.refresh_from_db()
+        self.assertEqual(self.payment.shop_id, self.shop.id)
+
+
+
+
+@skipUnlessDBFeature('has_select_for_update')
+class ConcurrentPaymentIdempotencyTests(TransactionTestCase):
+    reset_sequences = True
+
+    def setUp(self):
+        self.shop = Shop.objects.create(name='فروشگاه پرداخت هم‌زمان')
+        self.user = User.objects.create_user(
+            username='concurrent_payment_owner',
+            password='TestPassword123!',
+            shop=self.shop,
+        )
+        self.party = Party.objects.create(
+            shop=self.shop,
+            full_name='مشتری تست هم‌زمان',
+            roles=['CUSTOMER'],
+        )
+
+    def _create_payment(self, barrier):
+        close_old_connections()
+        try:
+            user = User.objects.get(pk=self.user.pk)
+            party = Party.objects.get(pk=self.party.pk)
+            barrier.wait(timeout=10)
+            payment, created = create_payment(
+                user=user,
+                validated_data={
+                    'party': party,
+                    'direction': Payment.Direction.RECEIVED,
+                    'method': Payment.Method.MONEY,
+                    'amount_money': Decimal('1000000.00'),
+                    'gold_weight_grams': None,
+                    'gold_purity': None,
+                    'payment_method': Payment.PaymentMethod.CASH,
+                    'tracking_code': '',
+                    'notes': '',
+                    'invoice': None,
+                    'idempotency_key': 'concurrent-payment-idempotency',
+                },
+            )
+            return payment.pk, created
+        finally:
+            connection.close()
+
+    def _reverse_payment(self, payment_id, barrier):
+        close_old_connections()
+        try:
+            user = User.objects.get(pk=self.user.pk)
+            barrier.wait(timeout=10)
+            try:
+                reverse_payment(
+                    payment_id=payment_id,
+                    user=user,
+                    reason='برگشت هم‌زمان آزمایشی',
+                )
+                return 'success'
+            except ValidationError:
+                return 'conflict'
+        finally:
+            connection.close()
+
+    def test_concurrent_payment_reversal_creates_one_reversal_entry(self):
+        payment, created = create_payment(
+            user=self.user,
+            validated_data={
+                'party': self.party,
+                'direction': Payment.Direction.RECEIVED,
+                'method': Payment.Method.MONEY,
+                'amount_money': Decimal('1000000.00'),
+                'gold_weight_grams': None,
+                'gold_purity': None,
+                'payment_method': Payment.PaymentMethod.CASH,
+                'tracking_code': '',
+                'notes': '',
+                'invoice': None,
+                'idempotency_key': 'payment-to-reverse-concurrently',
+            },
+        )
+        self.assertTrue(created)
+
+        barrier = Barrier(2)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [
+                executor.submit(self._reverse_payment, payment.pk, barrier)
+                for _ in range(2)
+            ]
+            results = sorted(future.result(timeout=30) for future in futures)
+
+        self.assertEqual(results, ['conflict', 'success'])
+        self.assertEqual(
+            PartyLedgerEntry.objects.filter(
+                reversal_of__payment=payment,
+            ).count(),
+            1,
+        )
+
+    def test_concurrent_same_idempotency_key_creates_one_payment(self):
+        barrier = Barrier(2)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [
+                executor.submit(self._create_payment, barrier)
+                for _ in range(2)
+            ]
+            results = [future.result(timeout=30) for future in futures]
+
+        self.assertEqual(len({payment_id for payment_id, _ in results}), 1)
+        self.assertEqual(sorted(created for _, created in results), [False, True])
+        self.assertEqual(Payment.objects.filter(shop=self.shop).count(), 1)
+        self.assertEqual(
+            PartyLedgerEntry.objects.filter(shop=self.shop).count(),
+            1,
+        )
+
+
+class DepositApprovalApiTests(TestCase):
+    def setUp(self):
+        from rest_framework.test import APIClient
+        self.client = APIClient()
+        self.shop = Shop.objects.create(name="فروشگاه واریزی")
+        self.owner = User.objects.create_user(username="deposit_owner", password="TestPassword123!", shop=self.shop, role="OWNER", full_name="مالک")
+        self.staff = User.objects.create_user(username="deposit_staff", password="TestPassword123!", shop=self.shop, role="STAFF", full_name="کارمند")
+        self.party = Party.objects.create(shop=self.shop, full_name="مشتری واریزی", roles=["CUSTOMER"])
+        from .models import BankCard, DepositSubmission
+        self.card = BankCard.objects.create(shop=self.shop, bank_name="ملت", cardholder_name="مالک", card_number="4111111111111111", created_by=self.owner)
+        self.DepositSubmission = DepositSubmission
+
+    def submit(self):
+        self.client.force_authenticate(self.staff)
+        return self.client.post("/api/v1/deposit-submissions/", {
+            "party_id": self.party.id,
+            "bank_card_id": self.card.id,
+            "amount": "2500000",
+            "tracking_code": "TRACK-001",
+            "notes": "واریز آزمایشی",
+        }, format="multipart")
+
+    def test_staff_deposit_waits_for_owner_and_does_not_change_ledger(self):
+        response = self.submit()
+        self.assertEqual(response.status_code, 201)
+        submission = self.DepositSubmission.objects.get()
+        self.assertEqual(submission.status, self.DepositSubmission.Status.PENDING)
+        self.assertEqual(Payment.objects.count(), 0)
+        self.assertEqual(PartyLedgerEntry.objects.count(), 0)
+
+    def test_only_owner_can_approve_and_approval_creates_payment(self):
+        response = self.submit()
+        submission_id = response.data["data"]["id"]
+        denied = self.client.post(f"/api/v1/deposit-submissions/{submission_id}/review/", {"action": "approve"}, format="json")
+        self.assertEqual(denied.status_code, 403)
+        self.client.force_authenticate(self.owner)
+        approved = self.client.post(f"/api/v1/deposit-submissions/{submission_id}/review/", {"action": "approve"}, format="json")
+        self.assertEqual(approved.status_code, 200)
+        submission = self.DepositSubmission.objects.get(pk=submission_id)
+        self.assertEqual(submission.status, self.DepositSubmission.Status.APPROVED)
+        self.assertEqual(Payment.objects.count(), 1)
+        payment = Payment.objects.get()
+        self.assertEqual(payment.bank_card_id, self.card.id)
+        self.assertEqual(payment.payment_method, Payment.PaymentMethod.BANK_TRANSFER)
+        self.assertEqual(PartyLedgerEntry.objects.filter(payment=payment).count(), 1)
+
+    def test_rejection_does_not_create_payment_and_requires_reason(self):
+        response = self.submit()
+        submission_id = response.data["data"]["id"]
+        self.client.force_authenticate(self.owner)
+        invalid = self.client.post(f"/api/v1/deposit-submissions/{submission_id}/review/", {"action": "reject"}, format="json")
+        self.assertEqual(invalid.status_code, 400)
+        rejected = self.client.post(f"/api/v1/deposit-submissions/{submission_id}/review/", {"action": "reject", "reason": "فیش نامعتبر"}, format="json")
+        self.assertEqual(rejected.status_code, 200)
+        self.assertEqual(self.DepositSubmission.objects.get(pk=submission_id).status, self.DepositSubmission.Status.REJECTED)
+        self.assertEqual(Payment.objects.count(), 0)
+
+    def test_deposit_submission_and_review_are_audited(self):
+        from apps.auditlog.models import AuditLog
+
+        response = self.submit()
+        submission_id = response.data["data"]["id"]
+        self.client.force_authenticate(self.owner)
+        approved = self.client.post(
+            f"/api/v1/deposit-submissions/{submission_id}/review/",
+            {"action": "approve"},
+            format="json",
+        )
+        self.assertEqual(approved.status_code, 200)
+
+        events = AuditLog.objects.filter(
+            entity_type="payments.DepositSubmission",
+            entity_id=str(submission_id),
+        )
+        self.assertTrue(events.filter(action=AuditLog.Action.CREATE).exists())
+        approval = events.filter(action=AuditLog.Action.UPDATE).latest("created_at")
+        self.assertEqual(approval.changes["status"]["after"], "APPROVED")
+        created = events.filter(action=AuditLog.Action.CREATE).latest("created_at")
+        self.assertEqual(created.changes["after"]["bank_card_id"], self.card.id)
+
+    def test_bank_card_audit_never_stores_full_card_number(self):
+        from apps.auditlog.models import AuditLog
+
+        response = self.client.post("/api/v1/bank-cards/", {
+            "bank_name": "ملت",
+            "cardholder_name": "مالک",
+            "card_number": "4012888888881881",
+            "is_default": True,
+        }, format="json")
+        self.assertEqual(response.status_code, 403)  # STAFF cannot create cards.
+
+        self.client.force_authenticate(self.owner)
+        response = self.client.post("/api/v1/bank-cards/", {
+            "bank_name": "ملت",
+            "cardholder_name": "مالک",
+            "card_number": "4012888888881881",
+            "is_default": True,
+        }, format="json")
+        self.assertEqual(response.status_code, 201)
+        event = AuditLog.objects.filter(
+            entity_type="payments.BankCard",
+            entity_id=str(response.data["data"]["id"]),
+            action=AuditLog.Action.CREATE,
+        ).latest("created_at")
+        self.assertEqual(event.changes["after"]["card_last4"], "1881")
+        self.assertNotIn("card_number", event.changes["after"])
+
+    def test_duplicate_bank_card_number_is_rejected(self):
+        from .models import BankCard
+        self.client.force_authenticate(self.owner)
+        response = self.client.post("/api/v1/bank-cards/", {
+            "bank_name": "بانک دیگر",
+            "cardholder_name": "مالک",
+            "card_number": "4111111111111111",
+            "is_default": False,
+        }, format="json")
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(BankCard.objects.filter(shop=self.shop).count(), 1)
+
+    def test_invalid_luhn_card_number_is_rejected(self):
+        self.client.force_authenticate(self.owner)
+        response = self.client.post("/api/v1/bank-cards/", {
+            "bank_name": "ملت",
+            "cardholder_name": "مالک",
+            "card_number": "6037991234567891",
+            "is_default": False,
+        }, format="json")
+        self.assertEqual(response.status_code, 400)
+
+    def test_receipt_is_reencoded_with_a_generated_safe_filename(self):
+        from io import BytesIO
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+
+        image_bytes = BytesIO()
+        Image.new("RGB", (8, 8), "white").save(image_bytes, format="PNG")
+        upload = SimpleUploadedFile(
+            "receipt.php.png",
+            image_bytes.getvalue(),
+            content_type="image/png",
+        )
+        self.client.force_authenticate(self.staff)
+        response = self.client.post(
+            "/api/v1/deposit-submissions/",
+            {
+                "party_id": self.party.id,
+                "bank_card_id": self.card.id,
+                "amount": "2500000",
+                "receipt_image": upload,
+            },
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        submission = self.DepositSubmission.objects.get()
+        self.assertNotIn("receipt.php", submission.receipt_image.name)
+        self.assertTrue(submission.receipt_image.name.endswith(".png"))
+        with Image.open(submission.receipt_image.path) as saved:
+            self.assertEqual(saved.format, "PNG")
+
+    def test_unsupported_receipt_image_format_is_rejected(self):
+        from io import BytesIO
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+
+        image_bytes = BytesIO()
+        Image.new("RGB", (8, 8), "white").save(image_bytes, format="GIF")
+        upload = SimpleUploadedFile(
+            "receipt.gif",
+            image_bytes.getvalue(),
+            content_type="image/gif",
+        )
+        self.client.force_authenticate(self.staff)
+        response = self.client.post(
+            "/api/v1/deposit-submissions/",
+            {
+                "party_id": self.party.id,
+                "bank_card_id": self.card.id,
+                "amount": "2500000",
+                "receipt_image": upload,
+            },
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn("receipt_image", response.data["error"]["details"])
+
+    def test_staff_cannot_manage_bank_cards(self):
+        self.client.force_authenticate(self.staff)
+        response = self.client.post("/api/v1/bank-cards/", {
+            "bank_name": "ملی", "cardholder_name": "کارمند",
+            "card_number": "6037991234567890", "is_default": False,
+        }, format="json")
+        self.assertEqual(response.status_code, 403)
