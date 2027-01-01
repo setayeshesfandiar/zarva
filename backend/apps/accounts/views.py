@@ -29,6 +29,7 @@ from .serializers import (
     StaffCreateSerializer,
 )
 from .services import issue_device_tokens, record_security_event
+from .throttles import UsernameRateThrottle
 
 
 User = get_user_model()
@@ -195,7 +196,7 @@ class RegisterView(APIView):
 
 class LoginView(APIView):
     permission_classes = [AllowAny]
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [ScopedRateThrottle, UsernameRateThrottle]
     throttle_scope = 'login'
 
     def post(self, request):
