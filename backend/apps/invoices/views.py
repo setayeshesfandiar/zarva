@@ -494,6 +494,9 @@ class InvoiceCorrectionView(APIView):
 
     @transaction.atomic
     def post(self, request, invoice_id):
+        if request.user.role != 'OWNER':
+            return error_response('OWNER_REQUIRED', 'فقط مالک می‌تواند فاکتور را اصلاح کند.', status.HTTP_403_FORBIDDEN)
+
         original = get_invoice_queryset().filter(
             id=invoice_id, shop_id=request.user.shop_id
         ).first()
