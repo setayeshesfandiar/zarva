@@ -958,7 +958,7 @@ class PartyStatementAPITests(TestCase):
 
         self.assertEqual(
             set(data.keys()),
-            {"party", "money", "gold", "entries"},
+            {"party", "money", "gold", "entries", "pagination"},
         )
 
         self.assertEqual(
@@ -977,6 +977,20 @@ class PartyStatementAPITests(TestCase):
         )
 
         self.assertIsInstance(data["entries"], list)
+
+    def test_statement_supports_pages_beyond_the_first_page(self):
+        self.create_money_payment("1000000.00")
+        self.create_money_payment("2000000.00")
+
+        first = self.client.get(self.url + "?page=1&page_size=1")
+        second = self.client.get(self.url + "?page=2&page_size=1")
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(len(first.data["data"]["entries"]), 1)
+        self.assertEqual(len(second.data["data"]["entries"]), 1)
+        self.assertEqual(second.data["data"]["pagination"]["total_items"], 2)
+        self.assertEqual(second.data["data"]["pagination"]["total_pages"], 2)
 
     def test_opening_money_balance_is_included_but_not_payment_stats(self):
         self.create_opening_balance(
