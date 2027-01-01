@@ -794,6 +794,42 @@ class InventoryAPITests(APITestCase):
         )
 
 
+    def test_staff_cannot_edit_product_master_data(self):
+        self.user.role = 'STAFF'
+        self.user.save(update_fields=['role'])
+        product = self.create_product()
+
+        response = self.client.patch(
+            f'{self.products_url}{product.id}/',
+            {'name': 'تغییر غیرمجاز'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(response.data['error']['code'], 'OWNER_REQUIRED')
+        product.refresh_from_db()
+        self.assertNotEqual(product.name, 'تغییر غیرمجاز')
+
+    def test_staff_cannot_create_opening_balance(self):
+        self.user.role = 'STAFF'
+        self.user.save(update_fields=['role'])
+
+        response = self.client.post(
+            self.opening_balances_url,
+            {
+                'name': 'موجودی اولیه غیرمجاز',
+                'category': 'NEW_GOLD',
+                'purity': 750,
+                'weight_grams': '5.000',
+                'quantity': 1,
+                'ownership_type': 'SHOP_OWNED',
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(response.data['error']['code'], 'OWNER_REQUIRED')
+        self.assertFalse(InventoryItem.objects.filter(shop=self.shop, name='موجودی اولیه غیرمجاز').exists())
+
+
 class ProductIdentifierAndQrAPITests(APITestCase):
     def setUp(self):
         self.shop = Shop.objects.create(name='Product identifier shop')
