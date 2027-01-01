@@ -401,6 +401,12 @@ class BankCard(models.Model):
     class Meta:
         ordering = ['-is_default', 'bank_name', 'id']
         indexes = [models.Index(fields=['shop', 'is_active'], name='pay_bank_shop_active_idx')]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['shop', 'card_number'],
+                name='pay_bank_shop_card_uniq',
+            ),
+        ]
 
     @property
     def masked_number(self):
