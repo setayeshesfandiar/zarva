@@ -1495,6 +1495,62 @@ class DepositApprovalApiTests(TestCase):
         }, format="json")
         self.assertEqual(response.status_code, 400)
 
+    def test_receipt_is_reencoded_with_a_generated_safe_filename(self):
+        from io import BytesIO
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+
+        image_bytes = BytesIO()
+        Image.new("RGB", (8, 8), "white").save(image_bytes, format="PNG")
+        upload = SimpleUploadedFile(
+            "receipt.php.png",
+            image_bytes.getvalue(),
+            content_type="image/png",
+        )
+        self.client.force_authenticate(self.staff)
+        response = self.client.post(
+            "/api/v1/deposit-submissions/",
+            {
+                "party_id": self.party.id,
+                "bank_card_id": self.card.id,
+                "amount": "2500000",
+                "receipt_image": upload,
+            },
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        submission = self.DepositSubmission.objects.get()
+        self.assertNotIn("receipt.php", submission.receipt_image.name)
+        self.assertTrue(submission.receipt_image.name.endswith(".png"))
+        with Image.open(submission.receipt_image.path) as saved:
+            self.assertEqual(saved.format, "PNG")
+
+    def test_unsupported_receipt_image_format_is_rejected(self):
+        from io import BytesIO
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+
+        image_bytes = BytesIO()
+        Image.new("RGB", (8, 8), "white").save(image_bytes, format="GIF")
+        upload = SimpleUploadedFile(
+            "receipt.gif",
+            image_bytes.getvalue(),
+            content_type="image/gif",
+        )
+        self.client.force_authenticate(self.staff)
+        response = self.client.post(
+            "/api/v1/deposit-submissions/",
+            {
+                "party_id": self.party.id,
+                "bank_card_id": self.card.id,
+                "amount": "2500000",
+                "receipt_image": upload,
+            },
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn("receipt_image", response.data["error"]["details"])
+
     def test_staff_cannot_manage_bank_cards(self):
         self.client.force_authenticate(self.staff)
         response = self.client.post("/api/v1/bank-cards/", {
