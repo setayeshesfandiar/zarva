@@ -464,6 +464,9 @@ class InvoiceReturnView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, invoice_id):
+        if request.user.role != 'OWNER':
+            return error_response('OWNER_REQUIRED', 'فقط مالک می‌تواند فاکتور را مرجوع کند.', status.HTTP_403_FORBIDDEN)
+
         serializer = serializers.Serializer(data=request.data)
         serializer.fields['reason'] = serializers.CharField(
             allow_blank=False, trim_whitespace=True, max_length=1000
