@@ -317,7 +317,8 @@ def _create_purchase_product(invoice, item):
         name=product_name,
         category=item.category,
         purity=item.purity,
-        weight_grams=item.weight_grams,
+        # Product.weight_grams is per-piece weight; invoice/movement weight is total.
+        weight_grams=(Decimal(str(item.weight_grams)) / Decimal(item.quantity)).quantize(THREE_PLACES),
         quantity=item.quantity,
         ownership_type=item.ownership_type,
         owner_party=item.owner_party,
