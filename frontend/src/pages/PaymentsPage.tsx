@@ -161,6 +161,33 @@ export default function PaymentsPage() {
     }
   }
 
+  async function deactivateCard(cardId: number) {
+    setServerError("");
+    setNotice("");
+    try {
+      await deactivateBankCard(cardId);
+      setBankCards((old) => old.map((card) =>
+        card.id === cardId ? { ...card, is_active: false, is_default: false } : card
+      ));
+      setNotice("کارت بانکی غیرفعال شد.");
+    } catch (err) {
+      setServerError(messageFor(err));
+    }
+  }
+
+  async function reviewDeposit(id: number, action: "approve" | "reject", reason?: string) {
+    setServerError("");
+    setNotice("");
+    try {
+      await reviewDepositSubmission(id, action, reason);
+      setDeposits(await listDepositSubmissions());
+      if (action === "approve") setPayments(await listTodayPayments());
+      setNotice(action === "approve" ? "واریزی تأیید شد و در حساب‌ها ثبت شد." : "واریزی رد شد.");
+    } catch (err) {
+      setServerError(messageFor(err));
+    }
+  }
+
   function methodLabel(m?: Method): string {
     const found = METHODS.find((x) => x.value === m);
     return found ? found.label : "-";
@@ -304,7 +331,7 @@ export default function PaymentsPage() {
             <button className={btnPrimary} type="submit">افزودن کارت</button>
           </form>
         ) : null}
-        {bankCards.map((card) => <div key={card.id} className="flex items-center justify-between border-b border-sand py-2 text-sm"><span>{card.bank_name} ـ {card.masked_number} ـ {card.cardholder_name}{card.is_default ? " (پیش‌فرض)" : ""}</span>{userRole === "OWNER" && card.is_active && <button className="text-red-700" onClick={async () => { await deactivateBankCard(card.id); setBankCards((old) => old.map((x) => x.id === card.id ? {...x, is_active:false} : x)); }}>غیرفعال‌سازی</button>}</div>)}
+        {bankCards.map((card) => <div key={card.id} className="flex items-center justify-between border-b border-sand py-2 text-sm"><span>{card.bank_name} ـ {card.masked_number} ـ {card.cardholder_name}{card.is_default ? " (پیش‌فرض)" : ""}</span>{userRole === "OWNER" && card.is_active && <button className="text-red-700" onClick={() => void deactivateCard(card.id)}>غیرفعال‌سازی</button>}</div>)}
         {bankCards.length === 0 && <p className="text-sm text-muted">هنوز کارتی ثبت نشده است.</p>}
       </section>
 
@@ -312,7 +339,7 @@ export default function PaymentsPage() {
         <h2 className="text-lg font-bold">واریزی‌های ثبت‌شده</h2>
         {deposits.map((d) => <div key={d.id} className="border-b border-sand py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
           <div><strong>{d.party_name}</strong> ـ {formatToman(d.amount)} تومان<br/><span className="text-muted">{d.bank_name} {d.masked_card_number} · {d.submitted_by_name}</span><br/><span>{d.status === "PENDING" ? "در انتظار تأیید مالک" : d.status === "APPROVED" ? "تأیید شده" : "رد شده"}</span>{d.rejection_reason && <p className="text-red-700">{d.rejection_reason}</p>}{d.receipt_image_url && <a className="text-forest underline" href={d.receipt_image_url} target="_blank" rel="noreferrer">مشاهده فیش</a>}</div>
-          {userRole === "OWNER" && d.status === "PENDING" && <div className="flex gap-2"><button className={btnPrimary} onClick={async () => { await reviewDepositSubmission(d.id, "approve"); setDeposits(await listDepositSubmissions()); listTodayPayments().then(setPayments); }}>تأیید</button><button className={btnSecondary} onClick={async () => { const reason = window.prompt("علت رد واریزی را وارد کنید:"); if (!reason?.trim()) return; await reviewDepositSubmission(d.id, "reject", reason); setDeposits(await listDepositSubmissions()); }}>رد</button></div>}
+          {userRole === "OWNER" && d.status === "PENDING" && <div className="flex gap-2"><button className={btnPrimary} onClick={() => void reviewDeposit(d.id, "approve")}>تأیید</button><button className={btnSecondary} onClick={() => { const reason = window.prompt("علت رد واریزی را وارد کنید:"); if (reason?.trim()) void reviewDeposit(d.id, "reject", reason); }}>رد</button></div>}
         </div>)}
         {deposits.length === 0 && <p className="text-sm text-muted">واریزی ثبت‌شده‌ای وجود ندارد.</p>}
       </section>
