@@ -530,7 +530,9 @@ class BankCardListCreateView(APIView):
         serializer.is_valid(raise_exception=True)
         with transaction.atomic():
             if serializer.validated_data.get('is_default'):
-                BankCard.objects.filter(shop_id=request.user.shop_id, is_default=True).update(is_default=False)
+                for existing in BankCard.objects.select_for_update().filter(shop_id=request.user.shop_id, is_default=True):
+                    existing.is_default = False
+                    existing.save(update_fields=['is_default'])
             card = serializer.save(shop_id=request.user.shop_id, created_by=request.user)
         return Response({'data': BankCardSerializer(card, context={'request': request}).data}, status=status.HTTP_201_CREATED)
 
@@ -546,7 +548,9 @@ class BankCardDetailView(APIView):
         serializer.is_valid(raise_exception=True)
         with transaction.atomic():
             if serializer.validated_data.get('is_default'):
-                BankCard.objects.filter(shop_id=request.user.shop_id, is_default=True).exclude(pk=card.pk).update(is_default=False)
+                for existing in BankCard.objects.select_for_update().filter(shop_id=request.user.shop_id, is_default=True).exclude(pk=card.pk):
+                    existing.is_default = False
+                    existing.save(update_fields=['is_default'])
             card = serializer.save()
         return Response({'data': BankCardSerializer(card, context={'request': request}).data})
 
