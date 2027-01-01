@@ -19,12 +19,15 @@ class AuditContextMiddleware:
             except (AuthenticationFailed, PermissionDenied):
                 user = None
 
+        forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR', '')
+        client_ip = forwarded_for.split(',')[-1].strip() if forwarded_for else request.META.get('REMOTE_ADDR', '')
+
         token = set_audit_context({
             'actor_id': user.pk if user and user.is_authenticated else None,
             'shop_id': getattr(user, 'shop_id', None) if user and user.is_authenticated else None,
             'method': request.method,
             'path': request.path[:500],
-            'ip_address': request.META.get('REMOTE_ADDR', '')[:45],
+            'ip_address': client_ip[:45],
         })
         try:
             return self.get_response(request)
